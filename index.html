@@ -99,7 +99,8 @@
  * ===================================================================== */
 const DEFAULT_GAS_URL = '';
 
-const LS_KEYS = { url: 'ecd4_gas_url', votes: 'ecd4_local_votes', config: 'ecd4_local_config' };
+const LS_KEYS = { url: 'ecd4_gas_url', votes: 'ecd4_local_votes', config: 'ecd4_local_config', log: 'ecd4_local_log',
+  device: 'ecd4_device_id', deviceVote: 'ecd4_device_vote' };
 const POLL_VOTER_MS = 15000;
 const POLL_ADMIN_MS = 8000;
 
@@ -237,9 +238,47 @@ async function api(payload, urlOverride) {
   const text = await res.text();
   let data;
   try { data = JSON.parse(text); } catch (e) { throw new Error('เซิร์ฟเวอร์ตอบกลับไม่ถูกต้อง (ตรวจสอบการ Deploy Web App และสิทธิ์ "Anyone")'); }
-  if (!data.ok) { const err = new Error(data.error || 'เกิดข้อผิดพลาด'); err.code = data.code; throw err; }
+  if (!data.ok) { const err = new Error(data.error || 'เกิดข้อผิดพลาด'); err.code = data.code; err.usedBy = data.usedBy; throw err; }
   return data;
 }
+
+/* ---------------- ข้อมูลเครื่อง (กันโหวตแกล้ง) ----------------
+ * deviceId   : รหัสสุ่มที่เก็บในเบราว์เซอร์ของเครื่องนี้ — ใช้บล็อก "1 เครื่อง 1 คะแนน"
+ * fingerprint: ค่าแฮชจากรุ่นเครื่อง/จอ/ภาษา/เขตเวลา — ใช้ประกอบการตรวจสอบ (มือถือรุ่นเดียวกันอาจได้ค่าเดียวกัน)
+ * ip         : IP สาธารณะ (ถามจาก api.ipify.org) — คนที่ใช้ Wi-Fi เดียวกันจะได้ IP เดียวกัน จึงใช้ประกอบเท่านั้น
+ */
+function deviceId() {
+  let id = localStorage.getItem(LS_KEYS.device);
+  if (!id || !/^[\w-]{8,64}$/.test(id)) {
+    id = (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
+      : Array.from({ length: 4 }, () => Math.random().toString(36).slice(2, 10)).join('-');
+    localStorage.setItem(LS_KEYS.device, id);
+  }
+  return id;
+}
+function fingerprint() {
+  const parts = [navigator.userAgent, navigator.language, (navigator.languages || []).join(','), navigator.platform,
+    navigator.hardwareConcurrency, navigator.maxTouchPoints, screen.width + 'x' + screen.height, window.devicePixelRatio,
+    screen.colorDepth, Intl.DateTimeFormat().resolvedOptions().timeZone].join('|');
+  let h = 0x811c9dc5;                                   // FNV-1a 32-bit
+  for (let i = 0; i < parts.length; i++) { h ^= parts.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(16).padStart(8, '0');
+}
+let ipPromise = null;
+function publicIp() {
+  if (!ipPromise) {
+    ipPromise = Promise.race([
+      fetch('https://api.ipify.org?format=json', { cache: 'no-store' }).then(r => r.json()).then(j => String(j.ip || '')),
+      new Promise(r => setTimeout(() => r(''), 2500))
+    ]).catch(() => '');
+  }
+  return ipPromise;
+}
+async function deviceInfo() {
+  return { deviceId: deviceId(), fingerprint: fingerprint(), ip: await publicIp(), ua: navigator.userAgent.slice(0, 300) };
+}
+/** เครื่องนี้เคยโหวตไปแล้วในชื่อใด (จำไว้ในเครื่อง) */
+const deviceVote = () => lsGet(LS_KEYS.deviceVote, null);
 
 /* ---- Local backend (จำลองพฤติกรรมเดียวกับ Code.gs) ---- */
 const MSG = {
@@ -258,7 +297,12 @@ function fail(code) { const e = new Error(MSG[code] || code); e.code = code; thr
 function lsGet(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } }
 function lsSet(k, v) { localStorage.setItem(k, JSON.stringify(v)); }
 function localCfg() {
-  return Object.assign({ votingClosed: false, allowSelfVote: false, showScores: false, adminPin: '4444', viewPassword: 'Arthur4864', photos: {} }, lsGet(LS_KEYS.config, {}));
+  return Object.assign({ votingClosed: false, allowSelfVote: false, showScores: false, oneVotePerDevice: true, adminPin: '4444', viewPassword: 'Arthur4864', photos: {} }, lsGet(LS_KEYS.config, {}));
+}
+function localAlert(type, detail) {
+  const log = lsGet(LS_KEYS.log, []);
+  log.unshift({ ts: new Date().toISOString(), type, detail });
+  lsSet(LS_KEYS.log, log.slice(0, 50));
 }
 function localVoters() { return VOTER_GROUPS.flatMap(g => g.names.map(name => ({ name, key: voterKey(name), group: g.title }))); }
 function tally(votes) { return CANDIDATES.map(c => ({ id: c.id, count: votes.filter(v => v.candidateId === c.id).length })); }
@@ -280,19 +324,25 @@ function sanitizePhotos(obj) {
 function localStatus() {
   const cfg = localCfg(), votes = lsGet(LS_KEYS.votes, []);
   const out = { ok: true, votingClosed: !!cfg.votingClosed, allowSelfVote: !!cfg.allowSelfVote, showScores: !!cfg.showScores,
-    photos: cfg.photos || {}, voters: localVoters(), votedKeys: votes.map(v => v.voterKey).sort(), totalVotes: votes.length,
+    oneVotePerDevice: cfg.oneVotePerDevice !== false, photos: cfg.photos || {}, voters: localVoters(), votedKeys: votes.map(v => v.voterKey).sort(), totalVotes: votes.length,
     serverTime: new Date().toISOString() };
   if (cfg.votingClosed) out.results = rankOut(votes, !!cfg.showScores);
   return out;
 }
 function localAdminData() {
   const cfg = localCfg(), votes = lsGet(LS_KEYS.votes, []);
-  return { ok: true, config: { votingClosed: !!cfg.votingClosed, allowSelfVote: !!cfg.allowSelfVote, showScores: !!cfg.showScores, photos: cfg.photos || {} },
-    voters: localVoters(), votes, results: tally(votes), votedKeys: votes.map(v => v.voterKey), totalVotes: votes.length, serverTime: new Date().toISOString() };
+  return { ok: true, config: { votingClosed: !!cfg.votingClosed, allowSelfVote: !!cfg.allowSelfVote, showScores: !!cfg.showScores, oneVotePerDevice: cfg.oneVotePerDevice !== false, photos: cfg.photos || {} },
+    voters: localVoters(), votes, alerts: lsGet(LS_KEYS.log, []), results: tally(votes), votedKeys: votes.map(v => v.voterKey), totalVotes: votes.length, serverTime: new Date().toISOString() };
 }
 async function localHandle(p) {
   await new Promise(r => setTimeout(r, 180));
   if (p.action === 'status') return localStatus();
+  if (p.action === 'report') {
+    const name = collapseName(p.voterName), key = voterKey(name);
+    const used = p.deviceId && lsGet(LS_KEYS.votes, []).find(v => v.deviceId === p.deviceId && v.voterKey !== key);
+    if (used) localAlert('เครื่องเดิมพยายามโหวตซ้ำ', `เครื่องที่โหวตในชื่อ ${used.voterName} เลือกชื่อ ${name} เพื่อโหวตอีกครั้ง`);
+    return { ok: true };
+  }
   if (p.action === 'vote') {
     const name = collapseName(p.voterName);
     if (name.length < 4 || name.length > 120) fail('INVALID_NAME');
@@ -303,8 +353,19 @@ async function localHandle(p) {
     const key = voterKey(name);
     if (!cfg.allowSelfVote && key === candKey(cand)) fail('SELF_VOTE');
     const votes = lsGet(LS_KEYS.votes, []);
-    if (votes.some(v => v.voterKey === key)) fail('ALREADY_VOTED');
-    votes.push({ ts: new Date().toISOString(), voterName: name, voterKey: key, voterType: p.voterType === 'manual' ? 'manual' : 'list', candidateId: cand.id, candidateName: fullName(cand) });
+    const dev = { deviceId: String(p.deviceId || ''), fingerprint: String(p.fingerprint || ''), ip: String(p.ip || ''), ua: String(p.ua || '').slice(0, 300) };
+    const prev = votes.find(v => v.voterKey === key);
+    if (prev) {
+      const same = dev.deviceId && prev.deviceId === dev.deviceId;
+      if (!same) localAlert('โหวตในชื่อที่โหวตแล้ว', `มีผู้พยายามโหวตในชื่อ ${prev.voterName} จากเครื่องอื่น`);
+      const e = new Error(same ? 'ท่านได้ลงคะแนนไปแล้ว' : 'ชื่อนี้ถูกใช้ลงคะแนนไปแล้ว หากท่านยังไม่ได้โหวต กรุณาแจ้งผู้ดูแล'); e.code = 'ALREADY_VOTED'; throw e;
+    }
+    const used = cfg.oneVotePerDevice !== false && dev.deviceId && votes.find(v => v.deviceId === dev.deviceId);
+    if (used) {
+      localAlert('เครื่องเดิมพยายามโหวตซ้ำ', `เครื่องที่โหวตในชื่อ ${used.voterName} พยายามโหวตอีกครั้งในชื่อ ${name}`);
+      const e = new Error(`โทรศัพท์เครื่องนี้ใช้ลงคะแนนไปแล้วในชื่อ ${used.voterName} — กรุณาใช้โทรศัพท์ของท่านเอง`); e.code = 'DEVICE_USED'; e.usedBy = used.voterName; throw e;
+    }
+    votes.push(Object.assign({ ts: new Date().toISOString(), voterName: name, voterKey: key, voterType: p.voterType === 'manual' ? 'manual' : 'list', candidateId: cand.id, candidateName: fullName(cand) }, dev));
     lsSet(LS_KEYS.votes, votes);
     return Object.assign(localStatus(), { voted: true });
   }
@@ -322,6 +383,7 @@ async function localHandle(p) {
       if ('votingClosed' in p) cfg.votingClosed = !!p.votingClosed;
       if ('allowSelfVote' in p) cfg.allowSelfVote = !!p.allowSelfVote;
       if ('showScores' in p) cfg.showScores = !!p.showScores;
+      if ('oneVotePerDevice' in p) cfg.oneVotePerDevice = !!p.oneVotePerDevice;
       if (p.photos) cfg.photos = sanitizePhotos(p.photos);
       lsSet(LS_KEYS.config, cfg);
     } else if (p.op === 'changePin') {
@@ -580,8 +642,13 @@ function stepperHTML() {
 }
 
 function step1HTML() {
+  const dv = activeDeviceVote();
   return `<section class="space-y-4 fade-in">
     <div id="statusCard">${statusCardHTML()}</div>
+    ${dv ? `<div class="flex items-center gap-3 rounded-2xl bg-amber-50 border border-amber-100 px-3.5 py-3">
+      <i data-lucide="smartphone" class="w-5 h-5 text-amber-600 shrink-0"></i>
+      <div class="min-w-0 text-[13px] leading-snug text-amber-900">เครื่องนี้โหวตแล้วในชื่อ<div class="font-semibold truncate">${esc(dv.name)}</div></div>
+    </div>` : ''}
     ${stepperHTML()}
     <h2 class="text-xl font-semibold tracking-tight">${S.manual ? 'พิมพ์ชื่อของท่าน' : 'ท่านคือใคร?'}</h2>
     ${S.manual ? manualHTML() : `
@@ -882,6 +949,17 @@ const ACTIONS = {
       if (!S.voter) return;
       if (voted.has(S.voter.key)) { toast(MSG.ALREADY_VOTED, 'error'); S.voter = null; render(); return; }
     }
+    // เครื่องนี้เคยโหวตในชื่ออื่นแล้ว
+    const dv = activeDeviceVote();
+    if (dv && dv.key !== S.voter.key) {
+      if (S.status.oneVotePerDevice !== false) {
+        showDeviceWarning(dv.name);
+        // แจ้งเซิร์ฟเวอร์ให้บันทึกการพยายามโหวตซ้ำ (ไม่ต้องรอผล)
+        deviceInfo().then(dev => api(Object.assign({ action: 'report', voterName: S.voter.name }, dev))).catch(() => {});
+        return;
+      }
+      toast(`เครื่องนี้เคยโหวตในชื่อ ${dv.name} แล้ว`, 'error');
+    }
     S.step = 2; S.candidateId = null;
     render(); window.scrollTo({ top: 0, behavior: 'smooth' });
   },
@@ -919,13 +997,43 @@ function openVoteConfirm() {
   });
 }
 
+/** บันทึกในเครื่องว่าโหวตไปแล้วในชื่อใด — ถ้าผู้ดูแลลบ/รีเซ็ตคะแนนนั้นแล้วจะถือว่าหมดอายุ */
+function activeDeviceVote() {
+  const dv = deviceVote();
+  if (!dv || !dv.key || !S.status) return null;
+  if (!(S.status.votedKeys || []).includes(dv.key)) { localStorage.removeItem(LS_KEYS.deviceVote); return null; }
+  return dv;
+}
+function showDeviceWarning(usedBy) {
+  showModal({
+    html: `
+      <div class="text-center">
+        <div class="mx-auto w-14 h-14 rounded-full bg-amber-100 text-amber-600 grid place-items-center"><i data-lucide="smartphone" class="w-6 h-6"></i></div>
+        <h3 class="mt-3 text-lg font-semibold tracking-tight">เครื่องนี้โหวตไปแล้ว</h3>
+        <p class="mt-1 text-sm text-slate-500 leading-relaxed">ใช้ลงคะแนนในชื่อ<br><span class="font-medium text-slate-800">${esc(usedBy)}</span></p>
+        <p class="mt-3 rounded-xl bg-amber-50 text-amber-800 text-xs px-3 py-2.5 leading-relaxed">1 เครื่อง โหวตได้ 1 ครั้ง<br>กรุณาใช้โทรศัพท์ของท่านเอง · ระบบบันทึกการพยายามโหวตซ้ำไว้</p>
+      </div>
+      <button type="button" data-m="ok" class="btn btn-primary w-full mt-4">เข้าใจแล้ว</button>`,
+    onMount(root) { $('[data-m=ok]', root).onclick = closeModal; }
+  });
+}
+
 async function doVote() {
   try {
-    const res = await api({ action: 'vote', voterName: S.voter.name, voterType: S.voter.type, candidateId: S.candidateId });
+    const dev = await deviceInfo();
+    const res = await api(Object.assign({ action: 'vote', voterName: S.voter.name, voterType: S.voter.type, candidateId: S.candidateId }, dev));
+    lsSet(LS_KEYS.deviceVote, { name: S.voter.name, key: S.voter.key, ts: new Date().toISOString() });
     S.status = res; S.done = true; S.showPending = false;
     closeModal(); render(); window.scrollTo({ top: 0, behavior: 'smooth' });
     return true;
   } catch (err) {
+    if (err.code === 'DEVICE_USED') {
+      if (err.usedBy) lsSet(LS_KEYS.deviceVote, { name: err.usedBy, key: voterKey(err.usedBy), ts: new Date().toISOString() });
+      S.step = 1; S.voter = null; S.candidateId = null;
+      await loadStatus();
+      showDeviceWarning(err.usedBy || '-');
+      return true;
+    }
     if (['ALREADY_VOTED', 'CLOSED', 'SELF_VOTE', 'INVALID_NAME'].includes(err.code)) {
       closeModal(); toast(err.message, 'error');
       if (err.code !== 'SELF_VOTE') { S.step = 1; S.voter = null; S.candidateId = null; }
@@ -1184,6 +1292,7 @@ function scDetailHTML() {
         </table>
       </div>
     </div>
+    <div class="card p-4" id="scDetect"></div>
     <div class="card p-4" id="scPending"></div>
   </div>`;
 }
@@ -1195,10 +1304,12 @@ function updateScDetail() {
   const all = d.votes.map((v, i) => Object.assign({ n: i + 1 }, v));
   const rows = all.slice().reverse().filter(v => !q || normalizeName(v.voterName).includes(q) || normalizeName(candLabel(v)).includes(q));
   $('#scCount').textContent = q ? `${rows.length} จาก ${all.length} รายการ` : `${all.length} รายการ`;
+  const sus = suspicion(d).flags;
+  $('#scDetect').innerHTML = detectHTML(d);
   $('#scTbody').innerHTML = rows.length ? rows.map(v => `<tr class="hover:bg-slate-50/70 active:bg-slate-100 align-top cursor-pointer" data-act="editVote" data-ctx="sc" data-key="${esc(v.voterKey)}" title="แตะเพื่อแก้ไข/ลบ">
       <td class="pl-4 pr-1 py-2.5 text-xs text-slate-400 tabular-nums">${v.n}</td>
       <td class="px-2 py-2.5 text-xs text-slate-600 tabular-nums whitespace-nowrap">${esc(fmtClock(v.ts))}<div class="text-[10px] text-slate-400">${esc(fmtDay(v.ts))}</div></td>
-      <td class="px-2 py-2.5"><div class="font-medium leading-snug">${esc(v.voterName)}</div>${v.voterType === 'manual' ? '<span class="badge bg-amber-50 text-amber-700 border border-amber-200 mt-1">พิมพ์ชื่อเอง</span>' : ''}</td>
+      <td class="px-2 py-2.5"><div class="font-medium leading-snug">${esc(v.voterName)}</div>${v.voterType === 'manual' ? '<span class="badge bg-amber-50 text-amber-700 border border-amber-200 mt-1">พิมพ์ชื่อเอง</span>' : ''}${flagBadge(sus[v.voterKey])}</td>
       <td class="pl-2 pr-3 py-2.5"><div class="flex items-start gap-1.5"><div class="flex-1 min-w-0">${candCellHTML(v)}</div><i data-lucide="pencil" class="w-3.5 h-3.5 text-slate-300 shrink-0 mt-0.5"></i></div></td>
     </tr>`).join('')
     : `<tr><td colspan="4" class="py-10 text-center text-sm text-slate-400">${all.length ? 'ไม่พบรายการที่ค้นหา' : 'ยังไม่มีการลงคะแนน'}</td></tr>`;
@@ -1365,6 +1476,7 @@ function renderAdminBody() {
         </div>
         <div id="ballotTable" class="divide-y divide-slate-100"></div>
       </div>
+      <div class="card p-4" id="adminDetect"></div>
       <div class="card p-4"><div id="adminPending"></div></div>
     </div>`;
     updateBallots();
@@ -1408,11 +1520,13 @@ function updateBallots() {
   const all = A.data.votes.map((v, i) => Object.assign({ n: i + 1 }, v));
   const rows = all.slice().reverse().filter(v => !q || normalizeName(v.voterName).includes(q) || normalizeName(candLabel(v)).includes(q));
   $('#ballotCount').textContent = q ? `${rows.length} จาก ${all.length} รายการ` : `${all.length} รายการ`;
+  const sus = suspicion(A.data).flags;
+  $('#adminDetect').innerHTML = detectHTML(A.data);
   $('#ballotTable').innerHTML = rows.length ? rows.map(v => `
     <div class="flex items-start gap-3 px-4 py-3 cursor-pointer hover:bg-slate-50 active:bg-slate-100" data-act="editVote" data-ctx="admin" data-key="${esc(v.voterKey)}" title="แตะเพื่อแก้ไข/ลบ">
       <div class="w-6 text-xs text-slate-400 tabular-nums pt-0.5">${v.n}</div>
       <div class="flex-1 min-w-0">
-        <div class="flex items-center gap-2 min-w-0"><span class="text-sm font-medium truncate">${esc(v.voterName)}</span>${v.voterType === 'manual' ? '<span class="badge bg-amber-50 text-amber-700 border border-amber-200">พิมพ์ชื่อเอง</span>' : ''}</div>
+        <div class="flex items-center gap-2 min-w-0"><span class="text-sm font-medium truncate">${esc(v.voterName)}</span>${v.voterType === 'manual' ? '<span class="badge bg-amber-50 text-amber-700 border border-amber-200">พิมพ์ชื่อเอง</span>' : ''}</div>${flagBadge(sus[v.voterKey])}
         <div class="text-sm text-slate-600 mt-0.5 flex items-center gap-1.5 min-w-0"><i data-lucide="arrow-right" class="w-3.5 h-3.5 text-slate-400 shrink-0"></i><span class="truncate">${esc(candLabel(v))}</span></div>
       </div>
       <div class="text-[11px] text-slate-400 tabular-nums text-right whitespace-nowrap pt-0.5">${esc(fmtTime(v.ts))}</div>
@@ -1424,6 +1538,51 @@ function updateBallots() {
     ${d.pending.length ? `<div class="flex flex-wrap gap-1.5">${d.pending.map(v => `<span class="text-xs px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">${esc(v.name)}</span>`).join('')}</div>`
       : `<div class="text-sm text-emerald-700 flex items-center gap-2"><i data-lucide="party-popper" class="w-4 h-4"></i>ลงคะแนนครบทุกคนแล้ว</div>`}`;
   icons();
+}
+
+/* ---------------- ตรวจจับการโหวตแกล้ง ----------------
+ * แดง  : รหัสเครื่องเดียวกันโหวตหลายชื่อ (เกิดได้เมื่อปิด "1 เครื่อง 1 คะแนน")
+ * เหลือง: ลายนิ้วมือเครื่อง + IP ตรงกัน (อาจเป็นเครื่องเดียวกันที่ล้างข้อมูลเบราว์เซอร์ หรือมือถือรุ่นเดียวกันใน Wi-Fi เดียวกัน)
+ */
+function suspicion(d) {
+  const flags = {}, groups = [];
+  const votes = (d && d.votes) || [];
+  const groupBy = fn => votes.reduce((m, v) => { const k = fn(v); if (k) (m[k] = m[k] || []).push(v); return m; }, {});
+  Object.values(groupBy(v => v.deviceId)).filter(g => g.length > 1).forEach(g => {
+    groups.push({ level: 'device', votes: g });
+    g.forEach(v => { flags[v.voterKey] = 'device'; });
+  });
+  Object.values(groupBy(v => v.fingerprint && v.ip ? v.fingerprint + '|' + v.ip : '')).filter(g => g.length > 1).forEach(g => {
+    if (g.every(v => flags[v.voterKey] === 'device') && new Set(g.map(v => v.deviceId)).size === 1) return;
+    groups.push({ level: 'similar', votes: g });
+    g.forEach(v => { if (!flags[v.voterKey]) flags[v.voterKey] = 'similar'; });
+  });
+  return { flags, groups, alerts: (d && d.alerts) || [] };
+}
+function flagBadge(level) {
+  if (level === 'device') return '<span class="badge bg-rose-50 text-rose-700 border border-rose-200 mt-1"><i data-lucide="smartphone" class="w-3 h-3"></i>เครื่องซ้ำ</span>';
+  if (level === 'similar') return '<span class="badge bg-amber-50 text-amber-700 border border-amber-200 mt-1"><i data-lucide="scan-search" class="w-3 h-3"></i>อาจเครื่องเดียวกัน</span>';
+  return '';
+}
+function detectHTML(d) {
+  const s = suspicion(d);
+  const n = s.groups.length + s.alerts.length;
+  const head = `<div class="flex items-center gap-2.5 mb-3">
+      <div class="w-9 h-9 rounded-full grid place-items-center shrink-0 ${n ? 'bg-rose-50 text-rose-600' : 'bg-emerald-50 text-emerald-600'}"><i data-lucide="${n ? 'shield-alert' : 'shield-check'}" class="w-[18px] h-[18px]"></i></div>
+      <div class="flex-1 min-w-0"><h3 class="text-sm font-semibold">ตรวจจับการโหวตแกล้ง</h3>
+        <div class="text-xs text-slate-500">${n ? `พบ ${n} รายการที่ควรตรวจสอบ` : 'ไม่พบความผิดปกติ'} · 1 เครื่อง 1 คะแนน: ${d.config && d.config.oneVotePerDevice === false ? '<span class="text-rose-600 font-medium">ปิดอยู่</span>' : 'เปิด'}</div></div>
+    </div>`;
+  if (!n) return head;
+  const groupRows = s.groups.map(g => `<li class="rounded-xl px-3 py-2.5 ${g.level === 'device' ? 'bg-rose-50' : 'bg-amber-50'}">
+      <div class="text-xs font-semibold ${g.level === 'device' ? 'text-rose-700' : 'text-amber-800'}">${g.level === 'device' ? 'เครื่องเดียวกันโหวต' : 'อาจเป็นเครื่องเดียวกัน'} ${g.votes.length} ชื่อ</div>
+      <div class="mt-1 text-[13px] text-slate-700 leading-relaxed">${g.votes.map(v => esc(v.voterName)).join('<br>')}</div>
+      ${g.votes[0].ip ? `<div class="mt-1 text-[11px] text-slate-400">IP ${esc(g.votes[0].ip)}</div>` : ''}
+    </li>`).join('');
+  const alertRows = s.alerts.slice(0, 20).map(a => `<li class="rounded-xl bg-slate-50 px-3 py-2.5">
+      <div class="flex items-center justify-between gap-2"><span class="text-xs font-semibold text-rose-700">${esc(a.type)}</span><span class="text-[11px] text-slate-400 tabular-nums shrink-0">${esc(fmtClock(a.ts))}</span></div>
+      <div class="mt-0.5 text-[13px] text-slate-700 leading-relaxed">${esc(a.detail)}</div>
+    </li>`).join('');
+  return head + `<ul class="space-y-2">${groupRows}${alertRows}</ul>`;
 }
 
 /* ---------------- แก้ไข / ลบ / รีเซ็ตคะแนน (ใช้ได้ทั้งหน้าดูคะแนนและหลังบ้าน) ---------------- */
@@ -1562,6 +1721,13 @@ function settingsHTML() {
     </div>
 
     <div class="card p-4">
+      ${sectionHead('smartphone', 'กันโหวตแกล้ง', 'เปิดไว้: โทรศัพท์ 1 เครื่องโหวตได้ 1 ครั้ง · ปิดชั่วคราวได้เมื่อต้องการทดสอบหลายชื่อจากเครื่องเดียว')}
+      <div class="flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-3.5 py-3">
+        <span class="text-sm">1 เครื่อง 1 คะแนน</span>${switchHTML('adminToggleDevice', cfg.oneVotePerDevice !== false, '1 เครื่อง 1 คะแนน')}
+      </div>
+    </div>
+
+    <div class="card p-4">
       ${sectionHead('key-round', 'เปลี่ยนรหัส PIN', 'ตัวเลข 4–8 หลัก (เก็บในชีต Config)')}
       <div class="grid grid-cols-2 gap-2">
         <input id="newPin" type="password" inputmode="numeric" maxlength="8" class="input" placeholder="PIN ใหม่" autocomplete="new-password">
@@ -1662,6 +1828,12 @@ Object.assign(ACTIONS, {
     const next = !A.data.config.allowSelfVote;
     el.disabled = true;
     try { await adminCall({ op: 'setConfig', allowSelfVote: next }); renderAdminBody(); toast(next ? 'อนุญาตให้โหวตตนเองแล้ว' : 'ปิดการโหวตตนเองแล้ว', 'success'); loadStatus(true); }
+    catch (err) { toast(err.message, 'error'); el.disabled = false; }
+  },
+  async adminToggleDevice(el) {
+    const next = A.data.config.oneVotePerDevice === false;
+    el.disabled = true;
+    try { await adminCall({ op: 'setConfig', oneVotePerDevice: next }); renderAdminBody(); toast(next ? 'เปิด 1 เครื่อง 1 คะแนนแล้ว' : 'ปิด 1 เครื่อง 1 คะแนนแล้ว (โหมดทดสอบ)', 'success'); loadStatus(true); }
     catch (err) { toast(err.message, 'error'); el.disabled = false; }
   },
   async adminSavePin(el) {
@@ -1775,6 +1947,7 @@ if (window.Chart) { Chart.defaults.font.family = "'Noto Sans Thai', system-ui, s
 icons();
 render();
 loadStatus();
+deviceId(); publicIp();   // เตรียมข้อมูลเครื่องไว้ล่วงหน้า
 </script>
 </body>
 </html>

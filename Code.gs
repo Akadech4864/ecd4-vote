@@ -8,9 +8,11 @@
  *
  * API (POST body เป็น JSON แบบ text/plain หรือ GET ?action=status)
  *   สาธารณะ : { action: 'status' }
- *             { action: 'vote', voterName, voterType, candidateId }
- *   ดูคะแนน  : { action: 'scores', pw, op?: 'setShowScores', show? }      ← รหัสผ่าน = Config.viewPassword
- *   หลังบ้าน : { action: 'admin', pin, op: 'login' | 'data' | 'setConfig' | 'changePin' | 'clearVotes', ... }
+ *             { action: 'vote', voterName, voterType, candidateId, deviceId, fingerprint, ip, ua }
+ *   ดูคะแนน  : { action: 'scores', pw, op?: 'setShowScores' | 'updateVote' | 'deleteVote' | 'clearVotes', ... }  ← รหัสผ่าน = Config.viewPassword
+ *   หลังบ้าน : { action: 'admin', pin, op: 'login' | 'data' | 'setConfig' | 'changePin' | 'updateVote' | 'deleteVote' | 'clearVotes', ... }
+ *
+ * กันโหวตแกล้ง: 1 เครื่อง (DeviceId) โหวตได้ 1 ครั้ง (Config.oneVotePerDevice) และบันทึกความพยายามโหวตซ้ำลงชีต Log
  *
  * ข้อมูล "ใครโหวตใคร" ส่งออกเฉพาะ action 'scores' / 'admin' ที่รหัสถูกต้องเท่านั้น
  * หน้าสาธารณะได้ผลเมื่อปิดโหวตแล้ว: อันดับ (และตัวเลขคะแนนเฉพาะเมื่อ showScores = true)
@@ -23,7 +25,8 @@ var SHEET_VOTES = 'Votes';
 var SHEET_CONFIG = 'Config';
 var SHEET_VOTERS = 'Voters';
 var SHEET_LOG = 'Log';          // บันทึกการแก้ไข/ลบ/รีเซ็ตคะแนน
-var VOTE_HEADERS = ['Timestamp', 'VoterName', 'VoterKey', 'VoterType', 'CandidateId', 'CandidateName'];
+// 4 คอลัมน์ท้ายใช้ตรวจจับการโหวตแกล้ง: รหัสเครื่อง (สุ่มเก็บในเบราว์เซอร์), ลายนิ้วมือเครื่อง, IP (เบราว์เซอร์รายงานเอง), User-Agent
+var VOTE_HEADERS = ['Timestamp', 'VoterName', 'VoterKey', 'VoterType', 'CandidateId', 'CandidateName', 'DeviceId', 'Fingerprint', 'IP', 'UserAgent'];
 var VOTER_HEADERS = ['Group', 'Name', 'Active', 'Note'];
 var DEFAULT_VIEW_PASSWORD = 'Arthur4864';
 var DEFAULT_CONFIG = [
@@ -32,8 +35,10 @@ var DEFAULT_CONFIG = [
   ['showScores', 'false', 'true = หน้าประกาศผลแสดงตัวเลขคะแนน / false = แสดงเฉพาะอันดับ'],
   ['adminPin', '4444', 'รหัส PIN หลังบ้าน (ตัวเลข 4–8 หลัก)'],
   ['viewPassword', DEFAULT_VIEW_PASSWORD, 'รหัสผ่านปุ่ม "ดูคะแนน" (แก้ในช่องนี้ได้โดยตรง)'],
-  ['candidatePhotos', '{}', 'JSON: รหัสผู้สมัคร → ลิงก์/ID รูปบน Google Drive']
+  ['candidatePhotos', '{}', 'JSON: รหัสผู้สมัคร → ลิงก์/ID รูปบน Google Drive'],
+  ['oneVotePerDevice', 'true', 'true = 1 เครื่องโหวตได้ 1 ครั้ง (ปิดชั่วคราวได้เมื่อต้องการทดสอบ)']
 ];
+var ALERT_PREFIX = 'แจ้งเตือน: ';   // แถวใน Log ที่ขึ้นต้นด้วยคำนี้จะแสดงในหน้าตรวจจับ
 var PIN_MAX_FAILS = 8;          // ใส่รหัสผิดเกินจำนวนนี้ → ล็อก
 var PIN_LOCK_SECONDS = 300;     // ระยะเวลาล็อก (วินาที)
 
@@ -103,6 +108,7 @@ function route_(req) {
     switch (req.action) {
       case 'status': return publicStatus_();
       case 'vote':   return castVote_(req);
+      case 'report': return reportRepeat_(req);
       case 'scores': return scoresOp_(req);
       case 'admin':  return adminOp_(req);
       default:       return { ok: false, code: 'BAD_ACTION', error: 'ไม่รู้จักคำสั่ง' };
@@ -158,6 +164,9 @@ function ensureSheets_(ss) {
     votes.getRange(1, 1, 1, VOTE_HEADERS.length).setValues([VOTE_HEADERS]).setFontWeight('bold');
     votes.setFrozenRows(1);
     votes.getRange('A:A').setNumberFormat('yyyy-mm-dd hh:mm:ss');
+  } else if (votes.getRange(1, VOTE_HEADERS.length).getValue() !== VOTE_HEADERS[VOTE_HEADERS.length - 1]) {
+    // ชีตเก่า (6 คอลัมน์) → เติมหัวคอลัมน์ใหม่
+    votes.getRange(1, 1, 1, VOTE_HEADERS.length).setValues([VOTE_HEADERS]).setFontWeight('bold');
   }
 
   var voters = ss.getSheetByName(SHEET_VOTERS);
@@ -212,6 +221,7 @@ function getConfig_(sh) {
     showScores: toBool_(m.showScores),
     adminPin: String(m.adminPin || '4444').trim(),
     viewPassword: viewPw || DEFAULT_VIEW_PASSWORD,   // ห้ามว่าง: ช่องว่างจะกลับไปใช้ค่าเริ่มต้น
+    oneVotePerDevice: String(m.oneVotePerDevice == null ? 'true' : m.oneVotePerDevice).trim().toLowerCase() !== 'false',
     photos: photos
   };
 }
@@ -250,7 +260,11 @@ function readVotes_(sheet) {
       voterKey: String(r[2]),
       voterType: String(r[3]),
       candidateId: String(r[4]),
-      candidateName: String(r[5])
+      candidateName: String(r[5]),
+      deviceId: String(r[6] == null ? '' : r[6]),
+      fingerprint: String(r[7] == null ? '' : r[7]),
+      ip: String(r[8] == null ? '' : r[8]),
+      ua: String(r[9] == null ? '' : r[9])
     });
   }
   return out;
@@ -312,6 +326,7 @@ function publicStatus_(sh) {
     votingClosed: cfg.votingClosed,
     allowSelfVote: cfg.allowSelfVote,
     showScores: cfg.showScores,
+    oneVotePerDevice: cfg.oneVotePerDevice,
     photos: cfg.photos,
     voters: readVoters_(sh.voters),
     votedKeys: votes.map(function (v) { return v.voterKey; }).sort(),   // เฉพาะ "ใครลงแล้ว" — ไม่มีว่าโหวตให้ใคร
@@ -328,6 +343,7 @@ function castVote_(req) {
   var cand = findCandidate_(String(req.candidateId || ''));
   if (!cand) return { ok: false, code: 'INVALID_CANDIDATE', error: 'ไม่พบผู้สมัครที่เลือก' };
   var key = voterKey_(name);
+  var dev = deviceInfo_(req);
 
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) return { ok: false, code: 'BUSY', error: 'มีผู้ใช้งานพร้อมกันจำนวนมาก กรุณาลองใหม่อีกครั้ง' };
@@ -339,10 +355,27 @@ function castVote_(req) {
     if (!cfg.allowSelfVote && key === voterKey_(cand.name)) return { ok: false, code: 'SELF_VOTE', error: 'ไม่อนุญาตให้ลงคะแนนให้ตนเอง' };
     var votes = readVotes_(sh.votes);
     for (var i = 0; i < votes.length; i++) {
-      if (votes[i].voterKey === key) return { ok: false, code: 'ALREADY_VOTED', error: 'ชื่อนี้ได้ลงคะแนนไปแล้ว' };
+      if (votes[i].voterKey === key) {
+        var sameDev = dev.deviceId && votes[i].deviceId === dev.deviceId;
+        if (!sameDev) logAction_(sh, 'ระบบ', ALERT_PREFIX + 'โหวตในชื่อที่โหวตแล้ว',
+          'มีผู้พยายามโหวตในชื่อ ' + votes[i].voterName + ' จากเครื่องอื่น' + devDesc_(dev));
+        return { ok: false, code: 'ALREADY_VOTED', error: sameDev ? 'ท่านได้ลงคะแนนไปแล้ว' : 'ชื่อนี้ถูกใช้ลงคะแนนไปแล้ว หากท่านยังไม่ได้โหวต กรุณาแจ้งผู้ดูแล' };
+      }
+    }
+    // 1 เครื่อง = 1 คะแนน
+    if (cfg.oneVotePerDevice && dev.deviceId) {
+      for (var j = 0; j < votes.length; j++) {
+        if (votes[j].deviceId === dev.deviceId) {
+          logAction_(sh, 'ระบบ', ALERT_PREFIX + 'เครื่องเดิมพยายามโหวตซ้ำ',
+            'เครื่องที่โหวตในชื่อ ' + votes[j].voterName + ' พยายามโหวตอีกครั้งในชื่อ ' + name + devDesc_(dev));
+          return { ok: false, code: 'DEVICE_USED', usedBy: votes[j].voterName,
+            error: 'โทรศัพท์เครื่องนี้ใช้ลงคะแนนไปแล้วในชื่อ ' + votes[j].voterName + ' — กรุณาใช้โทรศัพท์ของท่านเอง' };
+        }
+      }
     }
     var type = req.voterType === 'manual' ? 'manual' : 'list';
-    sh.votes.appendRow([new Date(), safeCell_(name), safeCell_(key), type, cand.id, cand.name]);
+    sh.votes.appendRow([new Date(), safeCell_(name), safeCell_(key), type, cand.id, cand.name,
+      safeCell_(dev.deviceId), safeCell_(dev.fingerprint), safeCell_(dev.ip), safeCell_(dev.ua)]);
     SpreadsheetApp.flush();
   } finally {
     lock.releaseLock();
@@ -350,6 +383,69 @@ function castVote_(req) {
   var st = publicStatus_(sh);
   st.voted = true;
   return st;
+}
+
+/**
+ * หน้าเว็บเตือน "เครื่องนี้โหวตแล้ว" ก่อนส่งคะแนน → แจ้งมาให้บันทึกไว้ใน Log
+ * บันทึกเฉพาะเมื่อ deviceId นี้มีคะแนนอยู่จริงและเป็นคนละชื่อ (กันการปลอมแจ้งเตือน) และไม่ถี่กว่า 1 ครั้ง/นาที/เครื่อง
+ */
+function reportRepeat_(req) {
+  var dev = deviceInfo_(req);
+  var name = collapseName_(req.voterName).slice(0, 120);
+  if (!dev.deviceId || name.length < 4) return { ok: true };
+  var cache = CacheService.getScriptCache();
+  var ck = 'rep_' + dev.deviceId;
+  if (cache.get(ck)) return { ok: true };
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) return { ok: true };
+  try {
+    var sh = ensureSheets_(getSpreadsheet_());
+    var votes = readVotes_(sh.votes);
+    var key = voterKey_(name);
+    for (var i = 0; i < votes.length; i++) {
+      if (votes[i].deviceId === dev.deviceId && votes[i].voterKey !== key) {
+        logAction_(sh, 'ระบบ', ALERT_PREFIX + 'เครื่องเดิมพยายามโหวตซ้ำ',
+          'เครื่องที่โหวตในชื่อ ' + votes[i].voterName + ' เลือกชื่อ ' + name + ' เพื่อโหวตอีกครั้ง' + devDesc_(dev));
+        cache.put(ck, '1', 60);
+        break;
+      }
+    }
+  } finally {
+    lock.releaseLock();
+  }
+  return { ok: true };
+}
+
+/** ข้อมูลเครื่องที่ส่งมาจากเบราว์เซอร์ (ตัดความยาว + กรองอักขระ) */
+function deviceInfo_(req) {
+  var clean = function (v, re, max) { v = String(v == null ? '' : v).trim(); return re.test(v) ? v.slice(0, max) : ''; };
+  return {
+    deviceId: clean(req.deviceId, /^[\w-]{8,64}$/, 64),
+    fingerprint: clean(req.fingerprint, /^[0-9a-f]{4,32}$/i, 32),
+    ip: clean(req.ip, /^[0-9a-f.:]{3,45}$/i, 45),
+    ua: String(req.ua == null ? '' : req.ua).replace(/[\r\n\t]/g, ' ').slice(0, 300)
+  };
+}
+function devDesc_(dev) {
+  return (dev.ip ? ' · IP ' + dev.ip : '') + (dev.deviceId ? ' · เครื่อง ' + dev.deviceId.slice(0, 8) : '');
+}
+
+/** แถวแจ้งเตือนล่าสุดจากชีต Log (สำหรับหน้าตรวจจับ) */
+function readAlerts_(sh) {
+  var log = sh.ss.getSheetByName(SHEET_LOG);
+  if (!log) return [];
+  var last = log.getLastRow();
+  if (last < 2) return [];
+  var start = Math.max(2, last - 299);
+  var vals = log.getRange(start, 1, last - start + 1, 4).getValues();
+  var out = [];
+  for (var i = vals.length - 1; i >= 0; i--) {
+    var action = String(vals[i][2]);
+    if (action.indexOf(ALERT_PREFIX) !== 0) continue;
+    out.push({ ts: vals[i][0] instanceof Date ? vals[i][0].toISOString() : String(vals[i][0]), type: action.slice(ALERT_PREFIX.length), detail: String(vals[i][3]) });
+    if (out.length >= 50) break;
+  }
+  return out;
 }
 
 /* ============================== ดูคะแนน (รหัสผ่าน viewPassword) ============================== */
@@ -472,6 +568,7 @@ function adminOp_(req) {
       if ('votingClosed' in req) setConfigValue_(sh, 'votingClosed', req.votingClosed ? 'true' : 'false');
       if ('allowSelfVote' in req) setConfigValue_(sh, 'allowSelfVote', req.allowSelfVote ? 'true' : 'false');
       if ('showScores' in req) setConfigValue_(sh, 'showScores', req.showScores ? 'true' : 'false');
+      if ('oneVotePerDevice' in req) setConfigValue_(sh, 'oneVotePerDevice', req.oneVotePerDevice ? 'true' : 'false');
       if (req.photos && typeof req.photos === 'object') setConfigValue_(sh, 'candidatePhotos', JSON.stringify(sanitizePhotos_(req.photos)));
     } else if (op === 'changePin') {
       var np = String(req.newPin == null ? '' : req.newPin).trim();
@@ -507,9 +604,10 @@ function adminData_(sh) {
   var votes = readVotes_(sh.votes);
   return {
     ok: true,
-    config: { votingClosed: cfg.votingClosed, allowSelfVote: cfg.allowSelfVote, showScores: cfg.showScores, photos: cfg.photos },
+    config: { votingClosed: cfg.votingClosed, allowSelfVote: cfg.allowSelfVote, showScores: cfg.showScores, oneVotePerDevice: cfg.oneVotePerDevice, photos: cfg.photos },
     voters: readVoters_(sh.voters),
     votes: votes,
+    alerts: readAlerts_(sh),
     results: tally_(votes),
     votedKeys: votes.map(function (v) { return v.voterKey; }),
     totalVotes: votes.length,
