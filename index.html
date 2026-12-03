@@ -6,7 +6,8 @@
 <meta name="theme-color" content="#0F172A">
 <meta name="robots" content="noindex, nofollow">
 <title>เลือกหัวหน้างานสอบสวน กก.4 บก.ปอศ.</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%230F172A'/%3E%3Cpath d='M12 5l6 2.2v4.3c0 3.6-2.5 6.3-6 7.5-3.5-1.2-6-3.9-6-7.5V7.2z' fill='none' stroke='white' stroke-width='1.6' stroke-linejoin='round'/%3E%3Cpath d='M9.5 12l1.8 1.8 3.4-3.6' fill='none' stroke='white' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="icon" type="image/png" href="logo.png">
+<link rel="apple-touch-icon" href="logo.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@300;400;500;600;700&display=swap" rel="stylesheet">
@@ -22,7 +23,7 @@
 <style type="text/tailwindcss">
   @layer components {
     .card { @apply bg-white rounded-2xl border border-slate-200/80 shadow-[0_1px_2px_rgba(15,23,42,.04)]; }
-    .btn { @apply inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-sm font-medium transition active:scale-[.98] disabled:cursor-not-allowed disabled:active:scale-100; }
+    .btn { @apply inline-flex items-center justify-center gap-2 px-4 py-3 rounded-full text-sm font-medium transition active:scale-[.98] disabled:cursor-not-allowed disabled:active:scale-100; }
     .btn-primary { @apply bg-navy text-white hover:bg-navy-700 disabled:bg-slate-300; }
     .btn-secondary { @apply bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 disabled:text-slate-400; }
     .btn-danger { @apply bg-rose-600 text-white hover:bg-rose-700 disabled:bg-rose-300; }
@@ -47,35 +48,41 @@
   .spin { animation: spin 1s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
   #shieldBtn { touch-action: manipulation; user-select: none; -webkit-user-select: none; }
-  .cand { transition: box-shadow .2s, border-color .2s, transform .15s; }
-  .cand:not(:disabled):active { transform: scale(.985); }
-  .cand[aria-pressed="true"] { border-color: #0F172A; box-shadow: 0 0 0 2px #0F172A, 0 12px 28px -12px rgba(15,23,42,.45); }
-  .cand .sel-badge { opacity: 0; transform: scale(.6); transition: opacity .2s, transform .2s; }
+  /* การ์ดผู้สมัคร (รูปวงกลม) */
+  .cand { transition: opacity .2s, transform .15s; -webkit-touch-callout: none; }
+  .cand:not(:disabled):active { transform: scale(.96); }
+  .cand .avatar { box-shadow: 0 0 0 3px #fff, 0 0 0 4px #E2E8F0, 0 8px 18px -10px rgba(15,23,42,.35); transition: box-shadow .2s, transform .2s; }
+  .cand[aria-pressed="true"] .avatar { box-shadow: 0 0 0 3px #fff, 0 0 0 6px #0F172A, 0 14px 26px -12px rgba(15,23,42,.55); transform: scale(1.04); }
+  .cand[aria-pressed="true"] .cand-name { color: #0F172A; }
+  .cand-grid.has-sel .cand[aria-pressed="false"]:not(:disabled) { opacity: .45; }
+  .cand .sel-badge { opacity: 0; transform: scale(.4); transition: opacity .2s, transform .2s cubic-bezier(.3,1.6,.5,1); }
   .cand[aria-pressed="true"] .sel-badge { opacity: 1; transform: none; }
+  .ring-photo { box-shadow: 0 0 0 3px #fff, 0 0 0 4px #E2E8F0; }
+  .hero-bg { background: radial-gradient(120% 90% at 100% 0%, #334155 0%, #0F172A 55%); }
   input[type=search]::-webkit-search-cancel-button { -webkit-appearance: none; }
 </style>
 </head>
 <body class="bg-slate-50 text-slate-900 antialiased">
 
 <header class="sticky top-0 z-30 bg-white/85 backdrop-blur-md border-b border-slate-200/70">
-  <div class="max-w-md mx-auto px-4 h-14 flex items-center gap-3">
-    <button id="shieldBtn" type="button" aria-label="กก.4 บก.ปอศ." class="w-9 h-9 rounded-xl bg-navy text-white grid place-items-center shrink-0">
-      <i data-lucide="shield-check" class="w-5 h-5"></i>
+  <div class="max-w-md mx-auto px-4 h-14 flex items-center gap-2.5">
+    <button id="shieldBtn" type="button" aria-label="บก.ปอศ." class="w-10 h-10 shrink-0 grid place-items-center">
+      <img src="logo.png" alt="ตรา บก.ปอศ." class="w-10 h-10 object-contain pointer-events-none" draggable="false">
     </button>
     <div class="leading-tight min-w-0">
       <div class="text-[15px] font-semibold tracking-tight truncate">เลือกหัวหน้างานสอบสวน</div>
-      <div class="text-xs text-slate-500">กก.4 บก.ปอศ.</div>
+      <div class="text-[11px] text-slate-500 tracking-wide">กก.4 บก.ปอศ.</div>
     </div>
-    <div class="ml-auto flex items-center gap-2 shrink-0">
+    <div class="ml-auto flex items-center gap-1.5 shrink-0">
       <span id="modeBadge"></span>
-      <button type="button" data-act="openScoresPrompt" class="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 active:scale-[.98] transition">
+      <button type="button" data-act="openScoresPrompt" class="inline-flex items-center gap-1.5 text-xs font-medium pl-2.5 pr-3 h-8 rounded-full bg-slate-100 text-slate-700 hover:bg-slate-200 active:scale-[.97] transition">
         <i data-lucide="chart-no-axes-column" class="w-3.5 h-3.5"></i>ดูคะแนน
       </button>
     </div>
   </div>
 </header>
 
-<main id="main" class="max-w-md mx-auto px-4 pt-4 pb-36"></main>
+<main id="main" class="max-w-md mx-auto px-4 pt-4 pb-28"></main>
 <div id="footer"></div>
 <div id="adminRoot"></div>
 <div id="scoresRoot"></div>
@@ -420,8 +427,8 @@ function confirmModal({ icon = 'circle-help', tone = 'slate', title, text = '', 
   showModal({
     html: `
       <div class="text-center">
-        <div class="mx-auto w-12 h-12 rounded-2xl grid place-items-center ${tones[tone] || tones.slate}"><i data-lucide="${icon}" class="w-5 h-5"></i></div>
-        <h3 class="mt-3 text-lg font-semibold tracking-tight">${esc(title)}</h3>
+        ${icon ? `<div class="mx-auto mb-3 w-12 h-12 rounded-full grid place-items-center ${tones[tone] || tones.slate}"><i data-lucide="${icon}" class="w-5 h-5"></i></div>` : ''}
+        <h3 class="text-lg font-semibold tracking-tight">${esc(title)}</h3>
         ${text ? `<p class="mt-1 text-sm text-slate-500 leading-relaxed">${esc(text)}</p>` : ''}
       </div>
       ${bodyHTML}
@@ -469,7 +476,7 @@ function render() {
 
 function renderBadge() {
   $('#modeBadge').innerHTML = (!isRemote())
-    ? `<span class="badge bg-amber-50 text-amber-700 border border-amber-200"><i data-lucide="flask-conical" class="w-3 h-3"></i>โหมดทดสอบ</span>` : '';
+    ? `<span class="badge bg-amber-50 text-amber-700 border border-amber-200" title="โหมดทดสอบ (ข้อมูลอยู่ในเครื่องนี้)"><i data-lucide="flask-conical" class="w-3 h-3"></i>ทดสอบ</span>` : '';
   icons();
 }
 
@@ -488,28 +495,44 @@ function errorHTML() {
     <button data-act="retry" class="btn btn-primary mt-5"><i data-lucide="refresh-cw" class="w-4 h-4"></i>ลองใหม่</button></div>`;
 }
 
+/** วงแหวนความคืบหน้า */
+function ringHTML(p, size = 60) {
+  const r = 25, c = 2 * Math.PI * r;
+  return `<div class="relative shrink-0" style="width:${size}px;height:${size}px" role="progressbar" aria-valuenow="${p}" aria-valuemin="0" aria-valuemax="100">
+    <svg viewBox="0 0 60 60" class="w-full h-full -rotate-90">
+      <circle cx="30" cy="30" r="${r}" fill="none" stroke="#E2E8F0" stroke-width="6"/>
+      <circle cx="30" cy="30" r="${r}" fill="none" stroke="#0F172A" stroke-width="6" stroke-linecap="round"
+        stroke-dasharray="${c.toFixed(2)}" stroke-dashoffset="${(c * (1 - p / 100)).toFixed(2)}" style="transition:stroke-dashoffset .7s ease"/>
+    </svg>
+    <div class="absolute inset-0 grid place-items-center text-[13px] font-semibold tabular-nums">${p}%</div>
+  </div>`;
+}
+const shortGroup = t => String(t || '').replace(/\s*กก\.\s*4\s*บก\.\s*ปอศ\.?\s*$/, '');
+/** แยกยศออกจากชื่อเพื่อแสดงผล */
+function splitRank(name) {
+  const full = collapseName(name);
+  const bare = stripRank(full);
+  return { rank: full.slice(0, full.length - bare.length).trim(), bare };
+}
+
 function statusCardHTML() {
   const d = stats(S.status);
   const p = d.total ? Math.round(d.votedEligible / d.total * 100) : 0;
   return `
   <div class="card p-4">
-    <div class="flex items-start justify-between gap-3">
-      <div>
-        <div class="flex items-center gap-2 text-xs font-medium text-slate-500">
+    <div class="flex items-center gap-4">
+      ${ringHTML(p)}
+      <div class="flex-1 min-w-0">
+        <div class="flex items-center gap-1.5 text-[11px] font-medium text-emerald-600">
           <span class="relative flex h-2 w-2"><span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-60"></span><span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span></span>
-          กำลังเปิดลงคะแนน
+          เปิดโหวตอยู่
         </div>
-        <div class="mt-1.5 text-[17px] font-semibold tracking-tight tabular-nums">โหวตแล้ว ${d.votedEligible} / ${d.total} คน</div>
-        <div class="text-sm text-slate-500 tabular-nums">ขาดอีก ${d.pending.length} คน</div>
+        <div class="mt-0.5 text-[17px] font-semibold tracking-tight tabular-nums">โหวตแล้ว ${d.votedEligible} / ${d.total} คน</div>
+        <div class="text-sm text-slate-500 tabular-nums">ขาดอีก ${d.pending.length} คน${d.extra ? ` · นอกรายชื่อ ${d.extra}` : ''}</div>
       </div>
-      <div class="text-3xl font-semibold tabular-nums tracking-tight">${p}<span class="text-base text-slate-400 font-normal">%</span></div>
     </div>
-    <div class="mt-3 h-2 rounded-full bg-slate-100 overflow-hidden" role="progressbar" aria-valuenow="${p}" aria-valuemin="0" aria-valuemax="100">
-      <div class="h-full rounded-full bg-navy transition-[width] duration-700" style="width:${p}%"></div>
-    </div>
-    ${d.extra ? `<p class="mt-2 text-xs text-slate-500">และผู้ลงคะแนนนอกรายชื่ออีก ${d.extra} คน</p>` : ''}
-    <button data-act="togglePending" aria-expanded="${S.showPending}" class="mt-3 -mx-1 w-[calc(100%+.5rem)] flex items-center justify-between rounded-lg px-1 py-1.5 text-sm text-slate-600 hover:text-navy">
-      <span class="flex items-center gap-2"><i data-lucide="user-round-search" class="w-4 h-4"></i>รายชื่อผู้มีสิทธิ์ที่ยังไม่ลงชื่อ (${d.pending.length})</span>
+    <button data-act="togglePending" aria-expanded="${S.showPending}" class="mt-3 w-full flex items-center justify-between rounded-xl bg-slate-50 hover:bg-slate-100 px-3 py-2 text-[13px] text-slate-600">
+      <span>ใครยังไม่โหวต</span>
       <i data-lucide="chevron-down" class="w-4 h-4 transition-transform ${S.showPending ? 'rotate-180' : ''}"></i>
     </button>
     ${S.showPending ? pendingListHTML(d.pending) : ''}
@@ -517,25 +540,20 @@ function statusCardHTML() {
 }
 
 function pendingListHTML(pending) {
-  if (!pending.length) return `<div class="mt-2 rounded-xl bg-emerald-50 text-emerald-700 text-sm px-3 py-2.5 flex items-center gap-2"><i data-lucide="party-popper" class="w-4 h-4"></i>ผู้มีสิทธิ์ลงชื่อครบทุกคนแล้ว</div>`;
-  return `<div class="mt-2 space-y-3 fade-in">${groupsOf(pending).map(title => {
+  if (!pending.length) return `<div class="mt-2 rounded-xl bg-emerald-50 text-emerald-700 text-sm px-3 py-2.5 flex items-center gap-2"><i data-lucide="party-popper" class="w-4 h-4"></i>โหวตครบทุกคนแล้ว</div>`;
+  return `<div class="mt-3 space-y-3 fade-in">${groupsOf(pending).map(title => {
     const list = pending.filter(v => v.group === title);
-    return `<div><div class="text-[11px] font-medium text-slate-400 mb-1">${esc(title)}</div>
-      <ul class="space-y-1">${list.map(v => `<li class="text-sm text-slate-700 flex items-center gap-2"><span class="w-1 h-1 rounded-full bg-slate-300"></span>${esc(v.name)}</li>`).join('')}</ul></div>`;
+    return `<div><div class="text-[11px] font-medium text-slate-400 mb-1.5">${esc(shortGroup(title))} · ${list.length}</div>
+      <div class="flex flex-wrap gap-1.5">${list.map(v => `<span class="text-xs px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">${esc(splitRank(v.name).bare)}</span>`).join('')}</div></div>`;
   }).join('')}</div>`;
 }
 
 function stepperHTML() {
-  const done1 = S.step > 1;
-  return `<div class="flex items-center gap-2 text-xs">
-    <div class="flex items-center gap-2 text-navy">
-      <span class="w-6 h-6 rounded-full grid place-items-center text-[11px] font-semibold ${done1 ? 'bg-emerald-500 text-white' : 'bg-navy text-white'}">${done1 ? '<i data-lucide="check" class="w-3.5 h-3.5"></i>' : '1'}</span>
-      <span class="font-medium">ยืนยันตัวตน</span>
-    </div>
-    <div class="flex-1 h-px ${done1 ? 'bg-navy' : 'bg-slate-200'}"></div>
-    <div class="flex items-center gap-2 ${S.step === 2 ? 'text-navy' : 'text-slate-400'}">
-      <span class="w-6 h-6 rounded-full grid place-items-center text-[11px] font-semibold ${S.step === 2 ? 'bg-navy text-white' : 'bg-slate-200 text-slate-500'}">2</span>
-      <span class="font-medium">เลือกหัวหน้างาน</span>
+  const s2 = S.step === 2;
+  return `<div aria-label="ขั้นตอนที่ ${S.step} จาก 2">
+    <div class="flex gap-1.5"><div class="flex-1 h-1 rounded-full bg-navy"></div><div class="flex-1 h-1 rounded-full transition-colors ${s2 ? 'bg-navy' : 'bg-slate-200'}"></div></div>
+    <div class="mt-1.5 flex justify-between text-[11px] font-medium">
+      <span class="${s2 ? 'text-slate-400' : 'text-navy'}">1 ยืนยันตัวตน</span><span class="${s2 ? 'text-navy' : 'text-slate-400'}">2 เลือกหัวหน้างาน</span>
     </div>
   </div>`;
 }
@@ -544,22 +562,19 @@ function step1HTML() {
   return `<section class="space-y-4 fade-in">
     <div id="statusCard">${statusCardHTML()}</div>
     ${stepperHTML()}
-    <div>
-      <h2 class="text-lg font-semibold tracking-tight">ยืนยันตัวตนผู้ลงคะแนน</h2>
-      <p class="text-sm text-slate-500 mt-0.5">${S.manual ? 'กรอกชื่อ-นามสกุลของท่าน' : 'เลือกชื่อของท่านจากรายชื่อผู้มีสิทธิ์ลงคะแนน'}</p>
-    </div>
+    <h2 class="text-xl font-semibold tracking-tight">${S.manual ? 'พิมพ์ชื่อของท่าน' : 'ท่านคือใคร?'}</h2>
     ${S.manual ? manualHTML() : `
     <div class="card overflow-hidden">
-      <div class="p-3 border-b border-slate-100">
+      <div class="p-2.5 border-b border-slate-100">
         <div class="relative">
-          <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+          <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
           <input id="voterSearch" type="search" value="${esc(S.search)}" placeholder="ค้นหาชื่อ" autocomplete="off" enterkeyhint="search"
-            class="w-full pl-9 pr-3 py-2.5 rounded-xl bg-slate-50 border border-transparent focus:bg-white focus:border-slate-300 focus:outline-none text-[15px]">
+            class="w-full pl-10 pr-3 py-2.5 rounded-full bg-slate-100 border border-transparent focus:bg-white focus:border-slate-300 focus:outline-none text-[15px]">
         </div>
       </div>
-      <div id="voterList" class="p-2">${voterListHTML()}</div>
+      <div id="voterList" class="p-1.5">${voterListHTML()}</div>
     </div>`}
-    <button data-act="toggleManual" class="w-full flex items-center justify-center gap-2 text-sm text-slate-600 py-3 rounded-xl border border-dashed border-slate-300 hover:border-slate-400 hover:text-navy bg-white/60">
+    <button data-act="toggleManual" class="w-full flex items-center justify-center gap-1.5 text-[13px] text-slate-500 py-2.5 hover:text-navy">
       <i data-lucide="${S.manual ? 'list' : 'pencil-line'}" class="w-4 h-4"></i>${S.manual ? 'กลับไปเลือกจากรายชื่อ' : 'ไม่มีชื่อ? พิมพ์ชื่อเอง'}
     </button>
   </section>`;
@@ -577,32 +592,32 @@ function voterListHTML() {
     if (!rows.length) return '';
     any = true;
     return `<div class="mb-1">
-      <div class="flex items-center justify-between px-3 pt-3 pb-1.5">
-        <span class="text-[11px] font-semibold text-slate-400 tracking-wide">${esc(title)}</span>
-        <span class="text-[11px] text-slate-400">${inGroup.length} นาย</span>
+      <div class="flex items-center justify-between px-3 pt-2.5 pb-1">
+        <span class="text-[11px] font-semibold text-slate-400 tracking-wide">${esc(shortGroup(title))}</span>
+        <span class="text-[11px] text-slate-300 tabular-nums">${inGroup.length}</span>
       </div>
       ${rows.map(v => {
         const isVoted = voted.has(v.key);
         const sel = S.voter && S.voter.key === v.key;
-        return `<button type="button" data-act="pickVoter" data-key="${esc(v.key)}" ${isVoted ? 'disabled aria-disabled="true"' : ''} aria-pressed="${sel}"
-          class="w-full flex items-center gap-3 px-3 py-3 rounded-xl text-left transition ${sel ? 'bg-navy text-white' : isVoted ? 'cursor-not-allowed' : 'hover:bg-slate-50 active:bg-slate-100'}">
-          <span class="w-5 h-5 rounded-full border-2 grid place-items-center shrink-0 ${sel ? 'border-white' : isVoted ? 'border-slate-200 bg-slate-100' : 'border-slate-300'}">${sel ? '<span class="w-2.5 h-2.5 rounded-full bg-white"></span>' : ''}</span>
-          <span class="flex-1 min-w-0 text-[15px] ${isVoted ? 'text-slate-400' : ''}">${esc(v.name)}</span>
-          ${isVoted ? '<span class="badge bg-emerald-50 text-emerald-700 border border-emerald-200"><i data-lucide="check" class="w-3 h-3"></i>โหวตแล้ว</span>' : ''}
+        const nm = splitRank(v.name);
+        return `<button type="button" data-act="pickVoter" data-key="${esc(v.key)}" ${isVoted ? 'disabled aria-disabled="true"' : ''} aria-pressed="${sel}" aria-label="${esc(v.name)}${isVoted ? ' (โหวตแล้ว)' : ''}"
+          class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left transition ${sel ? 'bg-navy text-white' : isVoted ? 'cursor-not-allowed' : 'hover:bg-slate-50 active:bg-slate-100'}">
+          <span class="flex-1 min-w-0 truncate ${isVoted ? 'text-slate-400' : ''}"><span class="text-[12px] ${sel ? 'text-slate-300' : 'text-slate-400'}">${esc(nm.rank)}</span> <span class="text-[15px]">${esc(nm.bare)}</span></span>
+          ${isVoted ? '<span class="badge bg-emerald-50 text-emerald-700"><i data-lucide="check" class="w-3 h-3"></i>โหวตแล้ว</span>'
+            : `<span class="w-5 h-5 rounded-full grid place-items-center shrink-0 ${sel ? 'bg-white text-navy' : 'border-2 border-slate-200'}">${sel ? '<i data-lucide="check" class="w-3.5 h-3.5"></i>' : ''}</span>`}
         </button>`;
       }).join('')}
     </div>`;
   }).join('');
-  return any ? html : `<div class="py-10 text-center text-sm text-slate-500">ไม่พบชื่อที่ค้นหา<br><span class="text-xs text-slate-400">หากไม่มีชื่อในรายการ ให้กด "พิมพ์ชื่อเอง" ด้านล่าง</span></div>`;
+  return any ? html : `<div class="py-10 text-center text-sm text-slate-500">ไม่พบชื่อ<br><span class="text-xs text-slate-400">กด "พิมพ์ชื่อเอง" ด้านล่าง</span></div>`;
 }
 
 function manualHTML() {
   const len = collapseName(S.manualName).length;
   return `<div class="card p-4 space-y-2 fade-in">
-    <label for="manualName" class="text-sm font-medium text-slate-700">ชื่อ-นามสกุล (พร้อมยศ)</label>
-    <input id="manualName" class="input py-3" value="${esc(S.manualName)}" maxlength="100" placeholder="เช่น ร.ต.อ. สมชาย ใจดี" autocomplete="off" enterkeyhint="next">
-    <div class="flex items-start justify-between gap-3 text-xs text-slate-500">
-      <span>สำหรับพนักงานสอบสวนที่ยังไม่มีชื่อในรายการ · อย่างน้อย 4 ตัวอักษร</span>
+    <input id="manualName" class="input py-3" value="${esc(S.manualName)}" maxlength="100" placeholder="ยศ ชื่อ นามสกุล" aria-label="ยศ ชื่อ นามสกุล" autocomplete="off" enterkeyhint="next">
+    <div class="flex items-center justify-between gap-3 text-xs text-slate-500">
+      <span>อย่างน้อย 4 ตัวอักษร</span>
       <span id="manualCount" class="tabular-nums shrink-0 ${len >= 4 ? 'text-emerald-600' : ''}">${len}/4</span>
     </div>
   </div>`;
@@ -611,36 +626,34 @@ function manualHTML() {
 function step2HTML() {
   const photos = S.status.photos || {};
   const allowSelf = !!S.status.allowSelfVote;
-  return `<section class="space-y-4 fade-in">
+  const nm = splitRank(S.voter.name);
+  return `<section class="fade-in">
     ${stepperHTML()}
-    <div class="card p-3.5 flex items-center gap-3">
-      <div class="w-10 h-10 rounded-xl bg-slate-100 text-slate-600 grid place-items-center shrink-0"><i data-lucide="user-round-check" class="w-5 h-5"></i></div>
-      <div class="flex-1 min-w-0">
-        <div class="text-xs text-slate-500">ผู้ลงคะแนน</div>
-        <div class="font-medium truncate">${esc(S.voter.name)}</div>
-      </div>
-      <button data-act="back" class="text-sm text-slate-600 px-3 py-1.5 rounded-lg hover:bg-slate-100">เปลี่ยน</button>
+    <div class="mt-3 flex items-center gap-2 rounded-full bg-white border border-slate-200 pl-3.5 pr-1 py-1">
+      <i data-lucide="user-round" class="w-4 h-4 text-slate-400 shrink-0"></i>
+      <span class="flex-1 min-w-0 truncate text-sm"><span class="text-slate-400 text-xs">${esc(nm.rank)}</span> ${esc(nm.bare)}</span>
+      <button data-act="back" class="shrink-0 text-xs font-medium text-slate-600 px-3 h-8 rounded-full bg-slate-100 hover:bg-slate-200">เปลี่ยน</button>
     </div>
-    <div>
-      <h2 class="text-lg font-semibold tracking-tight">เลือกหัวหน้างานสอบสวน</h2>
-      <p class="text-sm text-slate-500 mt-0.5">แตะการ์ดเพื่อเลือกผู้สมัคร 1 ท่าน</p>
+    <div class="mt-4 flex items-baseline justify-between">
+      <h2 class="text-xl font-semibold tracking-tight">เลือกหัวหน้างาน</h2>
+      <span class="text-xs text-slate-400">แตะเลือก 1 ท่าน</span>
     </div>
-    <div class="grid grid-cols-2 gap-3">
+    <div class="cand-grid ${S.candidateId ? 'has-sel' : ''} mt-5 grid grid-cols-3 gap-x-2 gap-y-5">
       ${CANDIDATES.map(c => {
         const isSelf = S.voter.key === candKey(c);
         const disabled = isSelf && !allowSelf;
         return `<button type="button" data-act="pickCandidate" data-id="${c.id}" aria-pressed="${S.candidateId === c.id}" ${disabled ? 'disabled' : ''}
-          class="cand relative text-left bg-white rounded-2xl border border-slate-200 overflow-hidden ${disabled ? 'opacity-50 grayscale cursor-not-allowed' : 'hover:border-slate-300'}">
-          <div class="relative aspect-[4/5] bg-slate-100">
-            ${photoHTML(c, photos, 'absolute inset-0 w-full h-full', 'text-3xl')}
-            <span class="absolute top-2 left-2 badge bg-white/90 backdrop-blur text-navy shadow-sm">หมายเลข ${c.no}</span>
-            <span class="sel-badge absolute top-2 right-2 w-7 h-7 rounded-full bg-navy text-white grid place-items-center shadow-lg"><i data-lucide="check" class="w-4 h-4"></i></span>
-            ${disabled ? '<span class="absolute bottom-2 inset-x-2 text-center badge justify-center bg-white/95 text-slate-600">ตัวท่านเอง</span>' : ''}
+          aria-label="หมายเลข ${c.no} ${esc(fullName(c))}${disabled ? ' (ตัวท่านเอง)' : ''}"
+          class="cand flex flex-col items-center text-center min-w-0 px-0.5 ${disabled ? 'cursor-not-allowed' : ''}">
+          <div class="relative">
+            <div class="avatar relative w-[clamp(68px,min(25vw,12.5vh),96px)] h-[clamp(68px,min(25vw,12.5vh),96px)] rounded-full overflow-hidden bg-slate-100 ${disabled ? 'grayscale opacity-50' : ''}">
+              ${photoHTML(c, photos, 'w-full h-full rounded-full', 'text-xl')}
+            </div>
+            <span class="absolute -bottom-1 left-1/2 -translate-x-1/2 min-w-[22px] h-[22px] px-1.5 rounded-full bg-white text-navy text-[11px] font-bold grid place-items-center shadow ring-1 ring-slate-200 tabular-nums">${c.no}</span>
+            <span class="sel-badge absolute top-0 right-0 w-6 h-6 rounded-full bg-navy text-white grid place-items-center ring-2 ring-white"><i data-lucide="check" class="w-3.5 h-3.5"></i></span>
           </div>
-          <div class="px-3 py-2.5">
-            <div class="text-[11px] text-slate-500">${esc(c.rank)}</div>
-            <div class="text-sm font-semibold leading-snug">${esc(c.first)}<br>${esc(c.last)}</div>
-          </div>
+          <div class="cand-name mt-2.5 w-full truncate text-[13px] font-semibold leading-tight ${disabled ? 'text-slate-400' : 'text-slate-800'}">${esc(c.first)}</div>
+          <div class="w-full truncate text-[11px] leading-tight mt-0.5 ${disabled ? 'text-slate-400' : 'text-slate-500'}">${disabled ? 'ตัวท่านเอง' : esc(c.last)}</div>
         </button>`;
       }).join('')}
     </div>
@@ -649,18 +662,18 @@ function step2HTML() {
 
 function doneHTML() {
   return `<section class="space-y-5 fade-in">
-    <div class="text-center pt-6 pb-2">
-      <div class="mx-auto w-16 h-16 rounded-full bg-emerald-50 text-emerald-600 grid place-items-center ring-8 ring-emerald-50/50"><i data-lucide="check" class="w-8 h-8"></i></div>
-      <h2 class="mt-5 text-xl font-semibold tracking-tight">บันทึกคะแนนเรียบร้อย</h2>
-      <p class="mt-1 text-sm text-slate-500 leading-relaxed">ขอบคุณที่ร่วมลงคะแนน<br>ผลคะแนนจะประกาศหลังปิดการลงคะแนน</p>
+    <div class="text-center pt-8 pb-2">
+      <div class="mx-auto w-20 h-20 rounded-full bg-emerald-500 text-white grid place-items-center ring-8 ring-emerald-100"><i data-lucide="check" class="w-10 h-10"></i></div>
+      <h2 class="mt-6 text-2xl font-semibold tracking-tight">ส่งคะแนนแล้ว</h2>
+      <p class="mt-1 text-sm text-slate-500">ขอบคุณครับ · ประกาศผลหลังปิดโหวต</p>
     </div>
     <div id="statusCard">${statusCardHTML()}</div>
-    <button data-act="reset" class="btn btn-secondary w-full"><i data-lucide="house" class="w-4 h-4"></i>กลับหน้าแรก</button>
+    <button data-act="reset" class="btn btn-secondary w-full rounded-full"><i data-lucide="house" class="w-4 h-4"></i>กลับหน้าแรก</button>
   </section>`;
 }
 
 function tileHTML(label, value) {
-  return `<div class="card px-3 py-3"><div class="text-[11px] text-slate-500 leading-tight">${esc(label)}</div><div class="mt-1 text-lg font-semibold tabular-nums tracking-tight">${esc(value)}</div></div>`;
+  return `<div class="card px-3 py-3 text-center"><div class="text-xl font-semibold tabular-nums tracking-tight">${esc(value)}</div><div class="mt-0.5 text-[11px] text-slate-500 leading-tight">${esc(label)}</div></div>`;
 }
 function chartBoxHTML(id, n) {
   return `<div class="relative w-full" style="height:${n * 34 + 36}px"><canvas id="${id}" aria-label="กราฟคะแนนรวมรายผู้สมัคร" role="img"></canvas></div>`;
@@ -677,24 +690,24 @@ function resultsHTML() {
   const maxCount = Math.max(0, ...ranked.map(r => r.count || 0));
   const winners = total > 0 ? ranked.filter(r => r.rank === 1 && (!showCounts || r.count > 0)) : [];
   const tiles = (showCounts ? tileHTML('คะแนนทั้งหมด', total) : '')
-    + tileHTML('ผู้มีสิทธิ์ที่ลงคะแนน', `${d.votedEligible}/${d.total}`)
-    + tileHTML('สัดส่วนผู้มาลงคะแนน', `${pct1(d.votedEligible, d.total)}%`);
+    + tileHTML('ผู้มาโหวต', `${d.votedEligible}/${d.total}`)
+    + tileHTML('สัดส่วน', `${pct1(d.votedEligible, d.total)}%`);
   return `<section class="space-y-4 fade-in">
-    <div class="text-center pt-2">
-      <span class="badge bg-navy text-white px-3 py-1"><i data-lucide="lock" class="w-3.5 h-3.5"></i>ปิดการลงคะแนนแล้ว</span>
-      <h1 class="mt-3 text-2xl font-semibold tracking-tight">ประกาศผลการเลือก</h1>
+    <div class="text-center pt-1">
+      <img src="logo.png" alt="ตรา บก.ปอศ." class="mx-auto w-[72px] h-[72px] object-contain drop-shadow-sm">
+      <h1 class="mt-2 text-2xl font-semibold tracking-tight">ประกาศผล</h1>
       <p class="text-sm text-slate-500">หัวหน้างานสอบสวน กก.4 บก.ปอศ.</p>
     </div>
     ${winners.length ? winnerHTML(winners, total, photos, showCounts) : `<div class="card p-6 text-center text-sm text-slate-500">ยังไม่มีคะแนน</div>`}
     <div class="grid ${showCounts ? 'grid-cols-3' : 'grid-cols-2'} gap-2">${tiles}</div>
     ${showCounts ? `<div class="card p-4">
-      <div class="flex items-center justify-between mb-2"><h3 class="text-sm font-semibold">คะแนนรวมรายผู้สมัคร</h3><span class="text-xs text-slate-400 tabular-nums">${total} คะแนน</span></div>
+      <div class="flex items-center justify-between mb-2"><h3 class="text-sm font-semibold">คะแนนรวม</h3><span class="text-xs text-slate-400 tabular-nums">${total} คะแนน</span></div>
       ${chartBoxHTML('resultChart', ranked.length)}
     </div>` : ''}
     <div class="card overflow-hidden">
       <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
-        <h3 class="text-sm font-semibold">อันดับผลการเลือก</h3>
-        ${showCounts ? '' : '<span class="text-[11px] text-slate-400">แสดงเฉพาะอันดับ</span>'}
+        <h3 class="text-sm font-semibold">อันดับ</h3>
+        <span class="badge bg-slate-100 text-slate-500"><i data-lucide="lock" class="w-3 h-3"></i>ปิดโหวตแล้ว</span>
       </div>
       <div class="divide-y divide-slate-100">${ranked.map(r => rankRowHTML(r, total, photos, showCounts, maxCount)).join('')}</div>
     </div>
@@ -702,46 +715,50 @@ function resultsHTML() {
 }
 
 function winnerHTML(winners, total, photos, showCounts) {
+  const deco = `<div class="absolute -right-14 -top-14 w-48 h-48 rounded-full bg-white/[.04]"></div><div class="absolute -left-10 -bottom-12 w-36 h-36 rounded-full bg-white/[.04]"></div>`;
   if (winners.length === 1) {
     const w = winners[0];
-    return `<div class="relative overflow-hidden rounded-3xl bg-navy text-white p-5">
-      <div class="absolute -right-10 -top-10 w-40 h-40 rounded-full bg-white/5"></div>
-      <div class="absolute -right-4 bottom-0 w-24 h-24 rounded-full bg-white/5"></div>
-      <div class="relative flex items-center gap-4">
-        <div class="w-24 h-24 rounded-2xl overflow-hidden ring-4 ring-white/15 shrink-0">${photoHTML(w.c, photos, 'w-full h-full', 'text-2xl')}</div>
-        <div class="min-w-0">
-          <div class="flex items-center gap-1.5 text-xs text-amber-300 font-medium"><i data-lucide="trophy" class="w-3.5 h-3.5"></i>อันดับ 1 · หัวหน้างานสอบสวน</div>
-          <div class="mt-1 text-xs text-slate-300">หมายเลข ${w.c.no} · ${esc(w.c.rank)}</div>
-          <div class="text-xl font-semibold leading-snug">${esc(shortName(w.c))}</div>
-          ${showCounts ? `<div class="mt-1 text-sm text-slate-300 tabular-nums">${w.count} คะแนน · ${pct1(w.count, total)}%</div>` : ''}
-        </div>
+    return `<div class="relative overflow-hidden rounded-3xl hero-bg text-white px-5 pt-6 pb-5 text-center">${deco}
+      <div class="relative">
+        <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-navy bg-amber-300 rounded-full px-3 py-1"><i data-lucide="trophy" class="w-3.5 h-3.5"></i>อันดับ 1</span>
+        <div class="mt-4 mx-auto w-32 h-32 rounded-full overflow-hidden" style="box-shadow:0 0 0 4px #0F172A,0 0 0 7px #FCD34D,0 20px 40px -16px rgba(0,0,0,.6)">${photoHTML(w.c, photos, 'w-full h-full rounded-full', 'text-3xl')}</div>
+        <div class="mt-4 text-xs text-slate-300">หมายเลข ${w.c.no} · ${esc(w.c.rank)}</div>
+        <div class="text-2xl font-semibold leading-snug">${esc(shortName(w.c))}</div>
+        ${showCounts ? `<div class="mt-1.5 text-sm text-slate-300 tabular-nums">${w.count} คะแนน · ${pct1(w.count, total)}%</div>` : ''}
       </div>
     </div>`;
   }
-  return `<div class="rounded-3xl bg-navy text-white p-5">
-    <div class="flex items-center gap-1.5 text-xs text-amber-300 font-medium"><i data-lucide="scale" class="w-3.5 h-3.5"></i>อันดับ 1 ร่วม ${winners.length} ท่าน${showCounts ? ` (${winners[0].count} คะแนนเท่ากัน)` : ''}</div>
-    <div class="mt-3 grid grid-cols-2 gap-3">${winners.map(w => `
-      <div class="flex items-center gap-2.5 min-w-0">
-        <div class="w-12 h-12 rounded-xl overflow-hidden shrink-0 ring-2 ring-white/15">${photoHTML(w.c, photos, 'w-full h-full', 'text-sm')}</div>
-        <div class="min-w-0 text-sm font-medium leading-snug">${esc(shortName(w.c))}</div>
-      </div>`).join('')}</div>
+  return `<div class="relative overflow-hidden rounded-3xl hero-bg text-white p-5 text-center">${deco}
+    <div class="relative">
+      <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-navy bg-amber-300 rounded-full px-3 py-1"><i data-lucide="trophy" class="w-3.5 h-3.5"></i>อันดับ 1 ร่วม ${winners.length} ท่าน</span>
+      ${showCounts ? `<div class="mt-1.5 text-xs text-slate-300 tabular-nums">${winners[0].count} คะแนนเท่ากัน</div>` : ''}
+      <div class="mt-4 flex flex-wrap justify-center gap-x-4 gap-y-4">${winners.map(w => `
+        <div class="w-[92px] min-w-0">
+          <div class="mx-auto w-[72px] h-[72px] rounded-full overflow-hidden" style="box-shadow:0 0 0 3px #0F172A,0 0 0 5px #FCD34D">${photoHTML(w.c, photos, 'w-full h-full rounded-full', 'text-lg')}</div>
+          <div class="mt-2 text-[13px] font-medium leading-tight truncate">${esc(w.c.first)}</div>
+          <div class="text-[11px] text-slate-300 leading-tight truncate">${esc(w.c.last)}</div>
+        </div>`).join('')}</div>
+    </div>
   </div>`;
 }
 
+function rankBadgeHTML(rank, lead) {
+  const tone = lead ? 'bg-amber-300 text-navy' : rank <= 3 ? 'bg-navy text-white' : 'bg-slate-100 text-slate-500';
+  return `<div class="w-7 h-7 rounded-full grid place-items-center text-[13px] font-semibold tabular-nums shrink-0 ${tone}">${rank}</div>`;
+}
 function rankRowHTML(r, total, photos, showCounts, maxCount) {
   const lead = r.rank === 1 && total > 0 && (!showCounts || r.count > 0);
-  const head = `
-    <div class="w-8 h-8 rounded-full grid place-items-center text-sm font-semibold tabular-nums shrink-0 ${lead ? 'bg-navy text-white' : 'bg-slate-100 text-slate-500'}">${r.rank}</div>
-    <div class="w-11 h-11 rounded-xl overflow-hidden shrink-0">${photoHTML(r.c, photos, 'w-full h-full', 'text-xs')}</div>`;
-  const name = `<div class="text-[11px] text-slate-400">หมายเลข ${r.c.no}</div><div class="text-sm font-medium truncate">${esc(fullName(r.c))}</div>`;
-  if (!showCounts) return `<div class="flex items-center gap-3 px-3.5 py-3">${head}<div class="flex-1 min-w-0">${name}</div></div>`;
+  const head = `${rankBadgeHTML(r.rank, lead)}
+    <div class="w-11 h-11 rounded-full overflow-hidden shrink-0 ring-photo">${photoHTML(r.c, photos, 'w-full h-full rounded-full', 'text-xs')}</div>`;
+  const name = `<div class="text-[15px] font-medium truncate leading-tight">${esc(shortName(r.c))}</div><div class="text-[11px] text-slate-400 leading-tight mt-0.5">หมายเลข ${r.c.no}</div>`;
+  if (!showCounts) return `<div class="flex items-center gap-3 px-4 py-3">${head}<div class="flex-1 min-w-0">${name}</div></div>`;
   const w = maxCount ? r.count / maxCount * 100 : 0;
-  return `<div class="flex items-center gap-3 px-3.5 py-3">${head}
+  return `<div class="flex items-center gap-3 px-4 py-3">${head}
     <div class="flex-1 min-w-0">${name}
       <div class="mt-1.5 h-1.5 rounded-full bg-slate-100 overflow-hidden"><div class="h-full rounded-full bg-navy" style="width:${w}%"></div></div>
     </div>
-    <div class="text-right shrink-0 w-14">
-      <div class="text-sm font-semibold tabular-nums">${r.count}</div>
+    <div class="text-right shrink-0 w-12">
+      <div class="text-base font-semibold tabular-nums leading-tight">${r.count}</div>
       <div class="text-[11px] text-slate-400 tabular-nums">${pct1(r.count, total)}%</div>
     </div>
   </div>`;
@@ -790,20 +807,23 @@ function canProceed() { return S.manual ? collapseName(S.manualName).length >= 4
 function renderFooter() {
   const f = $('#footer');
   if (S.loading || !S.status || S.status.votingClosed || S.done) { f.innerHTML = ''; return; }
-  let label, sub, btn;
+  let lead = '', label, sub, btn;
   if (S.step === 1) {
-    sub = 'ผู้ลงคะแนน';
-    label = S.manual ? (collapseName(S.manualName) || 'ยังไม่ได้ระบุชื่อ') : (S.voter ? S.voter.name : 'ยังไม่ได้เลือกชื่อ');
-    btn = `<button data-act="next" class="btn btn-primary px-5" ${canProceed() ? '' : 'disabled'}>ถัดไป<i data-lucide="arrow-right" class="w-4 h-4"></i></button>`;
+    sub = 'ผู้โหวต';
+    label = S.manual ? (collapseName(S.manualName) || 'ยังไม่ได้พิมพ์ชื่อ') : (S.voter ? S.voter.name : 'ยังไม่ได้เลือกชื่อ');
+    btn = `<button data-act="next" class="btn btn-primary rounded-full px-6" ${canProceed() ? '' : 'disabled'}>ถัดไป<i data-lucide="arrow-right" class="w-4 h-4"></i></button>`;
   } else {
     const c = CANDIDATES.find(x => x.id === S.candidateId);
-    sub = 'ผู้สมัครที่เลือก';
-    label = c ? `หมายเลข ${c.no} · ${shortName(c)}` : 'ยังไม่ได้เลือก';
-    btn = `<button data-act="submit" class="btn btn-primary px-5" ${c ? '' : 'disabled'}><i data-lucide="send" class="w-4 h-4"></i>ส่งคะแนน</button>`;
+    sub = c ? `หมายเลข ${c.no}` : 'ยังไม่ได้เลือก';
+    label = c ? shortName(c) : 'แตะรูปเพื่อเลือก';
+    lead = c ? `<div class="w-10 h-10 rounded-full overflow-hidden shrink-0 ring-photo">${photoHTML(c, S.status.photos || {}, 'w-full h-full rounded-full', 'text-xs')}</div>`
+      : `<div class="w-10 h-10 rounded-full border-2 border-dashed border-slate-300 shrink-0"></div>`;
+    btn = `<button data-act="submit" class="btn btn-primary rounded-full px-6" ${c ? '' : 'disabled'}>ส่งคะแนน<i data-lucide="send" class="w-4 h-4"></i></button>`;
   }
   f.innerHTML = `<div class="fixed bottom-0 inset-x-0 z-30 bg-white/90 backdrop-blur-md border-t border-slate-200/70 safe-bottom">
     <div class="max-w-md mx-auto px-4 pt-3 flex items-center gap-3">
-      <div class="flex-1 min-w-0 leading-tight"><div class="text-[11px] text-slate-500">${sub}</div><div class="text-sm font-medium truncate">${esc(label)}</div></div>
+      ${lead}
+      <div class="flex-1 min-w-0 leading-tight"><div class="text-[11px] text-slate-500">${esc(sub)}</div><div class="text-sm font-medium truncate">${esc(label)}</div></div>
       ${btn}
     </div></div>`;
   icons();
@@ -848,6 +868,7 @@ const ACTIONS = {
   pickCandidate(el) {
     S.candidateId = el.dataset.id;
     $$('.cand').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.id === S.candidateId)));
+    const g = $('.cand-grid'); if (g) g.classList.add('has-sel');
     renderFooter();
   },
   submit() { openVoteConfirm(); },
@@ -861,19 +882,19 @@ function openVoteConfirm() {
   const c = CANDIDATES.find(x => x.id === S.candidateId);
   if (!c || !S.voter) return;
   confirmModal({
-    icon: 'vote', tone: 'navy',
-    title: 'ยืนยันการลงคะแนน',
-    text: 'เมื่อส่งแล้วจะไม่สามารถแก้ไขได้',
-    confirmLabel: 'ยืนยันส่งคะแนน',
+    icon: null,
+    title: 'ยืนยันเลือก',
+    confirmLabel: 'ยืนยัน',
     bodyHTML: `
-      <div class="mt-4 rounded-2xl bg-slate-50 p-3.5 flex items-center gap-3">
-        <div class="w-16 h-16 rounded-xl overflow-hidden shrink-0">${photoHTML(c, S.status.photos || {}, 'w-full h-full', 'text-lg')}</div>
-        <div class="min-w-0">
-          <div class="text-xs text-slate-500">หมายเลข ${c.no}</div>
-          <div class="font-semibold leading-snug">${esc(fullName(c))}</div>
+      <div class="mt-5 flex flex-col items-center text-center">
+        <div class="relative">
+          <div class="w-28 h-28 rounded-full overflow-hidden" style="box-shadow:0 0 0 4px #fff,0 0 0 7px #0F172A,0 18px 32px -14px rgba(15,23,42,.5)">${photoHTML(c, S.status.photos || {}, 'w-full h-full rounded-full', 'text-2xl')}</div>
+          <span class="absolute -bottom-1.5 left-1/2 -translate-x-1/2 min-w-[28px] h-7 px-2 rounded-full bg-navy text-white text-[13px] font-bold grid place-items-center ring-2 ring-white tabular-nums">${c.no}</span>
         </div>
+        <div class="mt-4 text-xs text-slate-500">${esc(c.rank)}</div>
+        <div class="text-xl font-semibold leading-snug">${esc(shortName(c))}</div>
       </div>
-      <div class="mt-3 text-xs text-slate-500 text-center">ลงคะแนนในนาม <span class="font-medium text-slate-700">${esc(S.voter.name)}</span></div>`,
+      <div class="mt-4 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-500 text-center">โดย <span class="font-medium text-slate-700">${esc(S.voter.name)}</span> · ส่งแล้วแก้ไม่ได้</div>`,
     onConfirm: doVote
   });
 }
@@ -1008,17 +1029,17 @@ function renderScores() {
   <div class="fixed inset-0 z-40 bg-slate-50 overflow-y-auto fade-in" id="scoresScroll">
     <header class="sticky top-0 z-10 bg-white/90 backdrop-blur-md border-b border-slate-200/70">
       <div class="max-w-3xl mx-auto px-4 h-14 flex items-center gap-3">
-        <div class="w-9 h-9 rounded-xl bg-navy text-white grid place-items-center shrink-0"><i data-lucide="trophy" class="w-5 h-5"></i></div>
+        <img src="logo.png" alt="" class="w-10 h-10 object-contain shrink-0">
         <div class="leading-tight min-w-0"><div class="text-[15px] font-semibold">คะแนนโหวต</div><div id="scSync" class="text-[11px] text-slate-500 truncate"></div></div>
-        <button data-act="scRefresh" class="ml-auto w-9 h-9 rounded-xl hover:bg-slate-100 grid place-items-center" aria-label="รีเฟรช"><i data-lucide="refresh-cw" class="w-4 h-4"></i></button>
-        <button data-act="scClose" class="w-9 h-9 rounded-xl hover:bg-slate-100 grid place-items-center" aria-label="ปิดหน้าคะแนน"><i data-lucide="x" class="w-5 h-5"></i></button>
+        <button data-act="scRefresh" class="ml-auto w-9 h-9 rounded-full hover:bg-slate-100 grid place-items-center" aria-label="รีเฟรช"><i data-lucide="refresh-cw" class="w-4 h-4"></i></button>
+        <button data-act="scClose" class="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 grid place-items-center" aria-label="ปิดหน้าคะแนน"><i data-lucide="x" class="w-5 h-5"></i></button>
       </div>
     </header>
     <div class="max-w-3xl mx-auto px-4 py-4 pb-16 space-y-4">
       <div id="scTop" class="space-y-3"></div>
-      <div class="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-slate-200/70" role="tablist">
+      <div class="grid grid-cols-2 gap-1 p-1 rounded-full bg-slate-200/70" role="tablist">
         ${tabs.map(([k, ic, label]) => `<button role="tab" aria-selected="${SC.tab === k}" data-act="scTab" data-tab="${k}"
-          class="flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-[13px] font-medium transition ${SC.tab === k ? 'bg-white text-navy shadow-sm' : 'text-slate-500 hover:text-slate-700'}">
+          class="flex items-center justify-center gap-1.5 py-2.5 rounded-full text-[13px] font-medium transition ${SC.tab === k ? 'bg-white text-navy shadow-sm' : 'text-slate-500 hover:text-slate-700'}">
           <i data-lucide="${ic}" class="w-4 h-4 shrink-0"></i><span class="truncate">${label}</span></button>`).join('')}
       </div>
       <div id="scBody"></div>
@@ -1038,15 +1059,15 @@ function renderScTop() {
   $('#scSync').textContent = `อัปเดต ${SC.lastSync ? SC.lastSync.toLocaleTimeString('th-TH') : '-'} · ${closed ? 'ปิดโหวตแล้ว' : 'กำลังเปิดโหวต'}`;
   $('#scTop').innerHTML = `
     <div class="grid grid-cols-3 gap-2">
-      ${tileHTML('โหวตแล้ว', `${st.votedEligible}/${st.total}`)}${tileHTML('คะแนนทั้งหมด', d.totalVotes)}${tileHTML('ยังไม่ลงคะแนน', st.pending.length)}
+      ${tileHTML('โหวตแล้ว', `${st.votedEligible}/${st.total}`)}${tileHTML('คะแนนรวม', d.totalVotes)}${tileHTML('ยังไม่โหวต', st.pending.length)}
     </div>
-    <div class="card p-4 flex items-center gap-3.5">
-      <div class="w-11 h-11 rounded-xl grid place-items-center shrink-0 ${on ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-100 text-slate-500'}"><i data-lucide="${on ? 'eye' : 'eye-off'}" class="w-5 h-5"></i></div>
+    <div class="card p-3.5 flex items-center gap-3">
+      <div class="w-10 h-10 rounded-full grid place-items-center shrink-0 ${on ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-100 text-slate-500'}"><i data-lucide="${on ? 'eye' : 'eye-off'}" class="w-5 h-5"></i></div>
       <div class="flex-1 min-w-0">
-        <div class="text-sm font-semibold">แสดงตัวเลขคะแนนบนหน้าประกาศ</div>
-        <div class="text-xs text-slate-500 leading-relaxed">${on ? 'เปิด — หน้าประกาศผลแสดงคะแนนของแต่ละท่าน' : 'ปิด — หน้าประกาศผลแสดงเฉพาะอันดับ (สำหรับเปิดในที่ประชุม)'}${closed ? '' : ' · หน้าประกาศจะแสดงเมื่อปิดโหวต'}</div>
+        <div class="text-sm font-semibold">โชว์คะแนนบนหน้าประกาศ</div>
+        <div class="text-xs text-slate-500">${on ? 'แสดงอันดับ + คะแนน' : 'แสดงเฉพาะอันดับ'}${closed ? '' : ' · เห็นเมื่อปิดโหวต'}</div>
       </div>
-      ${switchHTML('scToggleShow', on, 'แสดงตัวเลขคะแนนบนหน้าประกาศ')}
+      ${switchHTML('scToggleShow', on, 'โชว์คะแนนบนหน้าประกาศ')}
     </div>`;
   icons();
 }
@@ -1066,43 +1087,49 @@ function scRankHTML() {
   const photos = d.config.photos || {};
   const max = Math.max(0, ...ranked.map(r => r.count || 0));
   const top = ranked.filter(r => r.count > 0).slice(0, 3);
+  // จัดโพเดียมแบบ 2 · 1 · 3 (อันดับ 1 อยู่กลาง ใหญ่สุด)
+  const order = top.length === 3 ? [top[1], top[0], top[2]] : top.length === 2 ? [top[1], top[0]] : top;
   const podium = top.length ? `
-    <div class="relative overflow-hidden rounded-3xl bg-navy text-white p-4 sm:p-5">
-      <div class="absolute -right-12 -top-12 w-44 h-44 rounded-full bg-white/5"></div>
-      <div class="absolute -left-8 -bottom-10 w-32 h-32 rounded-full bg-white/5"></div>
-      <div class="relative flex items-center gap-1.5 text-xs text-amber-300 font-medium mb-4"><i data-lucide="trophy" class="w-3.5 h-3.5"></i>คะแนนสูงสุด</div>
-      <div class="relative grid grid-cols-3 gap-2 sm:gap-4">
-        ${top.map(r => `<div class="flex flex-col items-center text-center min-w-0">
-          <div class="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl overflow-hidden ring-4 ${r.rank === 1 ? 'ring-amber-300/70' : 'ring-white/15'}">${photoHTML(r.c, photos, 'w-full h-full', 'text-xl')}</div>
-          <div class="-mt-3 relative w-7 h-7 rounded-full grid place-items-center text-sm font-bold shadow ${r.rank === 1 ? 'bg-amber-300 text-navy' : 'bg-white text-navy'}">${r.rank}</div>
-          <div class="mt-1.5 text-xs sm:text-sm font-medium leading-snug">${esc(r.c.first)}<br>${esc(r.c.last)}</div>
-          <div class="mt-0.5 text-[11px] text-slate-300 tabular-nums">${r.count} คะแนน · ${pct1(r.count, total)}%</div>
-        </div>`).join('')}
+    <div class="relative overflow-hidden rounded-3xl hero-bg text-white px-3 pt-5 pb-5">
+      <div class="absolute -right-14 -top-14 w-48 h-48 rounded-full bg-white/[.04]"></div>
+      <div class="absolute -left-10 -bottom-12 w-36 h-36 rounded-full bg-white/[.04]"></div>
+      <div class="relative flex items-end justify-center gap-2">
+        ${order.map(r => {
+          const first = r.rank === 1;
+          const size = first ? 'w-24 h-24' : 'w-[72px] h-[72px]';
+          const ring = first ? '0 0 0 3px #0F172A,0 0 0 6px #FCD34D' : '0 0 0 3px #0F172A,0 0 0 5px rgba(255,255,255,.35)';
+          return `<div class="flex-1 max-w-[120px] flex flex-col items-center text-center min-w-0 ${first ? '' : 'pb-1'}">
+            ${first ? '<i data-lucide="crown" class="w-5 h-5 text-amber-300 mb-1.5"></i>' : ''}
+            <div class="relative">
+              <div class="${size} rounded-full overflow-hidden" style="box-shadow:${ring}">${photoHTML(r.c, photos, 'w-full h-full rounded-full', first ? 'text-2xl' : 'text-lg')}</div>
+              <div class="absolute -bottom-2 left-1/2 -translate-x-1/2 w-6 h-6 rounded-full grid place-items-center text-xs font-bold ring-2 ring-navy ${first ? 'bg-amber-300 text-navy' : 'bg-white text-navy'}">${r.rank}</div>
+            </div>
+            <div class="mt-3 w-full truncate text-[13px] font-semibold leading-tight">${esc(r.c.first)}</div>
+            <div class="w-full truncate text-[11px] text-slate-300 leading-tight">${esc(r.c.last)}</div>
+            <div class="mt-1 text-sm font-semibold tabular-nums">${r.count}<span class="text-[11px] font-normal text-slate-300"> · ${pct1(r.count, total)}%</span></div>
+          </div>`;
+        }).join('')}
       </div>
     </div>` : `<div class="card p-6 text-center text-sm text-slate-500">ยังไม่มีการลงคะแนน</div>`;
   return `<div class="space-y-4 fade-in">
     ${podium}
     <div class="card overflow-hidden">
       <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
-        <h3 class="text-sm font-semibold">สรุปคะแนนเรียงตามอันดับ</h3><span class="text-xs text-slate-400 tabular-nums">${total} คะแนน</span>
+        <h3 class="text-sm font-semibold">อันดับทั้งหมด</h3><span class="text-xs text-slate-400 tabular-nums">${total} คะแนน</span>
       </div>
       <div class="divide-y divide-slate-100">
-        ${ranked.map(r => {
-          const lead = r.rank === 1 && r.count > 0;
-          return `<div class="flex items-center gap-3 px-4 py-3">
-            <div class="w-8 h-8 rounded-full grid place-items-center text-sm font-semibold tabular-nums shrink-0 ${lead ? 'bg-navy text-white' : 'bg-slate-100 text-slate-500'}">${r.rank}</div>
-            <div class="w-11 h-11 rounded-xl overflow-hidden shrink-0">${photoHTML(r.c, photos, 'w-full h-full', 'text-xs')}</div>
+        ${ranked.map(r => `<div class="flex items-center gap-3 px-4 py-3">
+            ${rankBadgeHTML(r.rank, r.rank === 1 && r.count > 0)}
+            <div class="w-11 h-11 rounded-full overflow-hidden shrink-0 ring-photo">${photoHTML(r.c, photos, 'w-full h-full rounded-full', 'text-xs')}</div>
             <div class="flex-1 min-w-0">
-              <div class="text-[11px] text-slate-400">หมายเลข ${r.c.no}</div>
-              <div class="text-sm font-medium truncate">${esc(fullName(r.c))}</div>
-              <div class="mt-1.5 h-2 rounded-full bg-slate-100 overflow-hidden"><div class="h-full rounded-full bg-navy transition-[width] duration-700" style="width:${max ? r.count / max * 100 : 0}%"></div></div>
+              <div class="text-[15px] font-medium truncate leading-tight">${esc(shortName(r.c))}</div>
+              <div class="mt-1.5 h-1.5 rounded-full bg-slate-100 overflow-hidden"><div class="h-full rounded-full bg-navy transition-[width] duration-700" style="width:${max ? r.count / max * 100 : 0}%"></div></div>
             </div>
-            <div class="text-right shrink-0 w-16">
+            <div class="text-right shrink-0 w-12">
               <div class="text-lg font-semibold tabular-nums leading-tight">${r.count}</div>
               <div class="text-[11px] text-slate-400 tabular-nums">${pct1(r.count, total)}%</div>
             </div>
-          </div>`;
-        }).join('')}
+          </div>`).join('')}
       </div>
     </div>
   </div>`;
@@ -1335,7 +1362,7 @@ function updateAdminResults() {
       <th class="text-right font-medium py-2.5 w-16">คะแนน</th><th class="text-right font-medium px-4 py-2.5 w-16">%</th></tr></thead>
     <tbody class="divide-y divide-slate-100">${ranked.map(r => `<tr>
       <td class="px-4 py-2.5 font-semibold tabular-nums ${r.rank === 1 && r.count > 0 ? 'text-navy' : 'text-slate-400'}">${r.rank}</td>
-      <td class="py-2.5"><div class="flex items-center gap-2.5 min-w-0"><div class="w-8 h-8 rounded-lg overflow-hidden shrink-0">${photoHTML(r.c, A.data.config.photos, 'w-full h-full', 'text-[10px]')}</div>
+      <td class="py-2.5"><div class="flex items-center gap-2.5 min-w-0"><div class="w-8 h-8 rounded-full overflow-hidden shrink-0">${photoHTML(r.c, A.data.config.photos, 'w-full h-full rounded-full', 'text-[10px]')}</div>
         <div class="min-w-0"><div class="text-[11px] text-slate-400">หมายเลข ${r.c.no}</div><div class="truncate">${esc(fullName(r.c))}</div></div></div></td>
       <td class="py-2.5 text-right font-semibold tabular-nums">${r.count}</td>
       <td class="px-4 py-2.5 text-right text-slate-500 tabular-nums">${pct1(r.count, total)}</td></tr>`).join('')}</tbody></table>`;
@@ -1448,7 +1475,7 @@ function settingsHTML() {
         ${CANDIDATES.map(c => {
           const ov = (cfg.photos || {})[c.id] || '';
           return `<div class="flex items-center gap-3 py-3">
-            <div id="pv-${c.id}" class="w-12 h-12 rounded-xl overflow-hidden shrink-0">${photoHTML(c, cfg.photos, 'w-full h-full', 'text-xs')}</div>
+            <div id="pv-${c.id}" class="w-12 h-12 rounded-full overflow-hidden shrink-0 ring-photo">${photoHTML(c, cfg.photos, 'w-full h-full rounded-full', 'text-xs')}</div>
             <div class="flex-1 min-w-0">
               <div class="text-[13px] font-medium truncate">${c.no}. ${esc(fullName(c))}</div>
               <div class="flex gap-1.5 mt-1">
@@ -1474,7 +1501,7 @@ function previewPhoto(id) {
   const inp = $(`[data-photo="${id}"]`);
   const box = $(`#pv-${id}`);
   if (!c || !inp || !box) return;
-  box.innerHTML = photoHTML(c, { [id]: inp.value.trim() }, 'w-full h-full', 'text-xs');
+  box.innerHTML = photoHTML(c, { [id]: inp.value.trim() }, 'w-full h-full rounded-full', 'text-xs');
 }
 
 Object.assign(ACTIONS, {
