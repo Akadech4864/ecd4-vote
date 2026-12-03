@@ -22,6 +22,7 @@ var SPREADSHEET_ID = '1Z4WvrO5axxksX4q155unpsNg0TG_BYiMhly1FlT5c9o';
 var SHEET_VOTES = 'Votes';
 var SHEET_CONFIG = 'Config';
 var SHEET_VOTERS = 'Voters';
+var SHEET_LOG = 'Log';          // บันทึกการแก้ไข/ลบ/รีเซ็ตคะแนน
 var VOTE_HEADERS = ['Timestamp', 'VoterName', 'VoterKey', 'VoterType', 'CandidateId', 'CandidateName'];
 var VOTER_HEADERS = ['Group', 'Name', 'Active', 'Note'];
 var DEFAULT_VIEW_PASSWORD = 'Arthur4864';
@@ -366,17 +367,84 @@ function scoresOp_(req) {
     return { ok: false, code: 'BAD_PW', error: 'รหัสผ่านไม่ถูกต้อง' };
   }
 
-  if (req.op === 'setShowScores') {
+  if (req.op === 'setShowScores' || VOTE_EDIT_OPS[req.op]) {
     var lock = LockService.getScriptLock();
     if (!lock.tryLock(20000)) return { ok: false, code: 'BUSY', error: 'ระบบกำลังทำงาน กรุณาลองใหม่' };
     try {
-      setConfigValue_(sh, 'showScores', req.show ? 'true' : 'false');
+      if (req.op === 'setShowScores') setConfigValue_(sh, 'showScores', req.show ? 'true' : 'false');
+      else {
+        var err = voteEditOp_(sh, req, 'ดูคะแนน');
+        if (err) return err;
+      }
       SpreadsheetApp.flush();
     } finally {
       lock.releaseLock();
     }
   }
   return adminData_(sh);
+}
+
+/* ============================== แก้ไข / ลบ / รีเซ็ตคะแนน ============================== */
+// ใช้ได้ทั้งจากหน้า "ดูคะแนน" (รหัสผ่าน) และหลังบ้าน (PIN) — ทุกครั้งจะบันทึกลงชีต Log
+
+var VOTE_EDIT_OPS = { deleteVote: true, updateVote: true, clearVotes: true };
+
+/** คืนค่า null ถ้าสำเร็จ หรือ object error — ต้องเรียกภายใน lock */
+function voteEditOp_(sh, req, by) {
+  var op = req.op;
+  if (op === 'clearVotes') {
+    var last = sh.votes.getLastRow();
+    var n = Math.max(0, last - 1);
+    var backup = '';
+    if (last >= 2) {
+      // สำรองข้อมูลก่อนล้างทุกครั้ง
+      backup = 'Votes_backup_' + Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyyMMdd_HHmmss');
+      sh.votes.copyTo(sh.ss).setName(backup);
+      sh.votes.getRange(2, 1, last - 1, VOTE_HEADERS.length).clearContent();
+    }
+    logAction_(sh, by, 'รีเซ็ตคะแนนทั้งหมด', 'ลบ ' + n + ' รายการ' + (backup ? ' · สำรองไว้ที่ ' + backup : ''));
+    return null;
+  }
+
+  var key = String(req.voterKey == null ? '' : req.voterKey);
+  var row = findVoteRow_(sh.votes, key);
+  if (!key || !row) return { ok: false, code: 'NOT_FOUND', error: 'ไม่พบรายการนี้ (อาจถูกลบไปแล้ว) กรุณารีเฟรช' };
+  var cur = sh.votes.getRange(row, 1, 1, VOTE_HEADERS.length).getValues()[0];
+
+  if (op === 'deleteVote') {
+    sh.votes.deleteRow(row);
+    logAction_(sh, by, 'ลบคะแนน', cur[1] + ' (เดิมโหวตให้ ' + cur[5] + ')');
+    return null;
+  }
+  if (op === 'updateVote') {
+    var cand = findCandidate_(String(req.candidateId || ''));
+    if (!cand) return { ok: false, code: 'INVALID_CANDIDATE', error: 'ไม่พบผู้สมัครที่เลือก' };
+    if (!getConfig_(sh).allowSelfVote && key === voterKey_(cand.name)) return { ok: false, code: 'SELF_VOTE', error: 'ไม่อนุญาตให้ลงคะแนนให้ตนเอง' };
+    if (String(cur[4]) === cand.id) return null;
+    sh.votes.getRange(row, 5, 1, 2).setValues([[cand.id, cand.name]]);
+    logAction_(sh, by, 'แก้ไขคะแนน', cur[1] + ': ' + cur[5] + ' → ' + cand.name);
+    return null;
+  }
+  return { ok: false, code: 'BAD_OP', error: 'ไม่รู้จักคำสั่ง' };
+}
+
+function findVoteRow_(sheet, key) {
+  var last = sheet.getLastRow();
+  if (last < 2 || !key) return 0;
+  var keys = sheet.getRange(2, 3, last - 1, 1).getValues();
+  for (var i = 0; i < keys.length; i++) if (String(keys[i][0]) === key) return i + 2;
+  return 0;
+}
+
+/** บันทึกการกระทำของผู้ดูแลลงชีต Log (สร้างให้อัตโนมัติ) */
+function logAction_(sh, by, action, detail) {
+  var log = sh.ss.getSheetByName(SHEET_LOG);
+  if (!log) {
+    log = sh.ss.insertSheet(SHEET_LOG);
+    log.getRange(1, 1, 1, 4).setValues([['Timestamp', 'By', 'Action', 'Detail']]).setFontWeight('bold');
+    log.setFrozenRows(1);
+  }
+  log.appendRow([new Date(), by, action, safeCell_(detail)]);
 }
 
 /* ============================== Admin API (PIN) ============================== */
@@ -409,14 +477,9 @@ function adminOp_(req) {
       var np = String(req.newPin == null ? '' : req.newPin).trim();
       if (!/^\d{4,8}$/.test(np)) return { ok: false, code: 'INVALID_PIN', error: 'PIN ต้องเป็นตัวเลข 4–8 หลัก' };
       setConfigValue_(sh, 'adminPin', np);
-    } else if (op === 'clearVotes') {
-      var last = sh.votes.getLastRow();
-      if (last >= 2) {
-        // สำรองข้อมูลก่อนล้างทุกครั้ง
-        var stamp = Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyyMMdd_HHmmss');
-        sh.votes.copyTo(sh.ss).setName('Votes_backup_' + stamp);
-        sh.votes.getRange(2, 1, last - 1, VOTE_HEADERS.length).clearContent();
-      }
+    } else if (VOTE_EDIT_OPS[op]) {
+      var err = voteEditOp_(sh, req, 'หลังบ้าน');
+      if (err) return err;
     } else {
       return { ok: false, code: 'BAD_OP', error: 'ไม่รู้จักคำสั่ง' };
     }

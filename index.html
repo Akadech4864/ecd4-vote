@@ -251,6 +251,7 @@ const MSG = {
   BAD_PIN: 'รหัส PIN ไม่ถูกต้อง',
   BAD_PW: 'รหัสผ่านไม่ถูกต้อง',
   INVALID_PIN: 'PIN ต้องเป็นตัวเลข 4–8 หลัก',
+  NOT_FOUND: 'ไม่พบรายการนี้ (อาจถูกลบไปแล้ว) กรุณารีเฟรช',
   BAD_OP: 'ไม่รู้จักคำสั่ง'
 };
 function fail(code) { const e = new Error(MSG[code] || code); e.code = code; throw e; }
@@ -311,6 +312,7 @@ async function localHandle(p) {
     const cfg = localCfg();
     if (String(p.pw == null ? '' : p.pw).trim() !== String(cfg.viewPassword)) fail('BAD_PW');
     if (p.op === 'setShowScores') { cfg.showScores = !!p.show; lsSet(LS_KEYS.config, cfg); }
+    else if (VOTE_EDIT_OPS.includes(p.op)) localVoteEdit(p, cfg);
     return localAdminData();
   }
   if (p.action === 'admin') {
@@ -326,12 +328,28 @@ async function localHandle(p) {
       if (!/^\d{4,8}$/.test(String(p.newPin || ''))) fail('INVALID_PIN');
       cfg.adminPin = String(p.newPin);
       lsSet(LS_KEYS.config, cfg);
-    } else if (p.op === 'clearVotes') {
-      lsSet(LS_KEYS.votes, []);
+    } else if (VOTE_EDIT_OPS.includes(p.op)) {
+      localVoteEdit(p, cfg);
     } else if (p.op !== 'data' && p.op !== 'login') fail('BAD_OP');
     return localAdminData();
   }
   fail('BAD_OP');
+}
+/* ลบ / แก้ไข / รีเซ็ตคะแนน — ต้องตรงกับ voteEditOp_ ใน Code.gs */
+const VOTE_EDIT_OPS = ['deleteVote', 'updateVote', 'clearVotes'];
+function localVoteEdit(p, cfg) {
+  if (p.op === 'clearVotes') { lsSet(LS_KEYS.votes, []); return; }
+  const votes = lsGet(LS_KEYS.votes, []);
+  const i = votes.findIndex(v => v.voterKey === String(p.voterKey || ''));
+  if (i < 0) fail('NOT_FOUND');
+  if (p.op === 'deleteVote') votes.splice(i, 1);
+  else {
+    const cand = CANDIDATES.find(c => c.id === p.candidateId);
+    if (!cand) fail('INVALID_CANDIDATE');
+    if (!cfg.allowSelfVote && votes[i].voterKey === candKey(cand)) fail('SELF_VOTE');
+    Object.assign(votes[i], { candidateId: cand.id, candidateName: fullName(cand) });
+  }
+  lsSet(LS_KEYS.votes, votes);
 }
 
 /* =====================================================================
@@ -1146,6 +1164,10 @@ function scDetailHTML() {
       </div>
       <button data-act="scExport" class="btn btn-primary shrink-0 py-2.5"><i data-lucide="download" class="w-4 h-4"></i>CSV</button>
     </div>
+    <div class="flex items-center justify-between gap-3 rounded-2xl bg-amber-50 border border-amber-100 px-3.5 py-2.5">
+      <span class="text-xs text-amber-800 flex items-center gap-1.5"><i data-lucide="pencil" class="w-3.5 h-3.5 shrink-0"></i>แตะรายการเพื่อแก้ไขหรือลบ</span>
+      <button data-act="resetVotes" data-ctx="sc" class="shrink-0 inline-flex items-center gap-1.5 text-xs font-medium text-rose-600 bg-white border border-rose-200 rounded-full px-3 h-8 hover:bg-rose-50"><i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>รีเซ็ตผล</button>
+    </div>
     <div class="card overflow-hidden">
       <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
         <h3 class="text-sm font-semibold">ตารางการลงคะแนน</h3><span id="scCount" class="text-xs text-slate-400 tabular-nums"></span>
@@ -1173,11 +1195,11 @@ function updateScDetail() {
   const all = d.votes.map((v, i) => Object.assign({ n: i + 1 }, v));
   const rows = all.slice().reverse().filter(v => !q || normalizeName(v.voterName).includes(q) || normalizeName(candLabel(v)).includes(q));
   $('#scCount').textContent = q ? `${rows.length} จาก ${all.length} รายการ` : `${all.length} รายการ`;
-  $('#scTbody').innerHTML = rows.length ? rows.map(v => `<tr class="hover:bg-slate-50/70 align-top">
+  $('#scTbody').innerHTML = rows.length ? rows.map(v => `<tr class="hover:bg-slate-50/70 active:bg-slate-100 align-top cursor-pointer" data-act="editVote" data-ctx="sc" data-key="${esc(v.voterKey)}" title="แตะเพื่อแก้ไข/ลบ">
       <td class="pl-4 pr-1 py-2.5 text-xs text-slate-400 tabular-nums">${v.n}</td>
       <td class="px-2 py-2.5 text-xs text-slate-600 tabular-nums whitespace-nowrap">${esc(fmtClock(v.ts))}<div class="text-[10px] text-slate-400">${esc(fmtDay(v.ts))}</div></td>
       <td class="px-2 py-2.5"><div class="font-medium leading-snug">${esc(v.voterName)}</div>${v.voterType === 'manual' ? '<span class="badge bg-amber-50 text-amber-700 border border-amber-200 mt-1">พิมพ์ชื่อเอง</span>' : ''}</td>
-      <td class="pl-2 pr-4 py-2.5">${candCellHTML(v)}</td>
+      <td class="pl-2 pr-3 py-2.5"><div class="flex items-start gap-1.5"><div class="flex-1 min-w-0">${candCellHTML(v)}</div><i data-lucide="pencil" class="w-3.5 h-3.5 text-slate-300 shrink-0 mt-0.5"></i></div></td>
     </tr>`).join('')
     : `<tr><td colspan="4" class="py-10 text-center text-sm text-slate-400">${all.length ? 'ไม่พบรายการที่ค้นหา' : 'ยังไม่มีการลงคะแนน'}</td></tr>`;
   const st = stats(d);
@@ -1387,7 +1409,7 @@ function updateBallots() {
   const rows = all.slice().reverse().filter(v => !q || normalizeName(v.voterName).includes(q) || normalizeName(candLabel(v)).includes(q));
   $('#ballotCount').textContent = q ? `${rows.length} จาก ${all.length} รายการ` : `${all.length} รายการ`;
   $('#ballotTable').innerHTML = rows.length ? rows.map(v => `
-    <div class="flex items-start gap-3 px-4 py-3">
+    <div class="flex items-start gap-3 px-4 py-3 cursor-pointer hover:bg-slate-50 active:bg-slate-100" data-act="editVote" data-ctx="admin" data-key="${esc(v.voterKey)}" title="แตะเพื่อแก้ไข/ลบ">
       <div class="w-6 text-xs text-slate-400 tabular-nums pt-0.5">${v.n}</div>
       <div class="flex-1 min-w-0">
         <div class="flex items-center gap-2 min-w-0"><span class="text-sm font-medium truncate">${esc(v.voterName)}</span>${v.voterType === 'manual' ? '<span class="badge bg-amber-50 text-amber-700 border border-amber-200">พิมพ์ชื่อเอง</span>' : ''}</div>
@@ -1402,6 +1424,97 @@ function updateBallots() {
     ${d.pending.length ? `<div class="flex flex-wrap gap-1.5">${d.pending.map(v => `<span class="text-xs px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">${esc(v.name)}</span>`).join('')}</div>`
       : `<div class="text-sm text-emerald-700 flex items-center gap-2"><i data-lucide="party-popper" class="w-4 h-4"></i>ลงคะแนนครบทุกคนแล้ว</div>`}`;
   icons();
+}
+
+/* ---------------- แก้ไข / ลบ / รีเซ็ตคะแนน (ใช้ได้ทั้งหน้าดูคะแนนและหลังบ้าน) ---------------- */
+const voteCtx = {
+  data: ctx => ctx === 'admin' ? A.data : SC.data,
+  call: (ctx, p) => ctx === 'admin' ? adminCall(p) : scoresCall(p),
+  refresh(ctx) {
+    if (ctx === 'admin') { renderAdminTop(); if (A.tab === 'ballots') updateBallots(); else if (A.tab === 'results') updateAdminResults(); }
+    else { renderScTop(); if (SC.tab === 'rank') renderScBody(); else updateScDetail(); }
+    loadStatus(true);
+  }
+};
+
+function openVoteEditor(ctx, key) {
+  const d = voteCtx.data(ctx);
+  const v = d && d.votes.find(x => x.voterKey === key);
+  if (!v) { toast(MSG.NOT_FOUND, 'error'); return; }
+  const photos = (d.config && d.config.photos) || {};
+  let pick = v.candidateId;
+  const allowSelf = !!(d.config && d.config.allowSelfVote);
+  showModal({
+    html: `
+      <div class="text-center">
+        <h3 class="text-lg font-semibold tracking-tight">แก้ไขคะแนน</h3>
+        <p class="mt-0.5 text-sm text-slate-500 truncate">${esc(v.voterName)}</p>
+      </div>
+      <div class="mt-4 text-xs font-medium text-slate-500">โหวตให้</div>
+      <div class="mt-2 grid grid-cols-3 gap-x-2 gap-y-3" id="editGrid">
+        ${CANDIDATES.map(c => {
+          const self = !allowSelf && key === candKey(c);
+          return `<button type="button" data-pick="${c.id}" ${self ? 'disabled' : ''} aria-pressed="${c.id === pick}"
+            class="cand flex flex-col items-center text-center min-w-0 ${self ? 'cursor-not-allowed' : ''}">
+            <div class="relative">
+              <div class="avatar w-14 h-14 rounded-full overflow-hidden bg-slate-100 ${self ? 'grayscale opacity-50' : ''}">${photoHTML(c, photos, 'w-full h-full rounded-full', 'text-sm')}</div>
+              <span class="sel-badge absolute -top-0.5 -right-0.5 w-5 h-5 rounded-full bg-navy text-white grid place-items-center ring-2 ring-white"><i data-lucide="check" class="w-3 h-3"></i></span>
+            </div>
+            <div class="cand-name mt-1.5 w-full truncate text-[11px] font-medium leading-tight text-slate-700">${c.no}. ${esc(c.first)}</div>
+          </button>`;
+        }).join('')}
+      </div>
+      <p id="editErr" class="text-sm text-rose-600 text-center mt-3 min-h-[1.25rem]"></p>
+      <div class="grid grid-cols-[auto_1fr_1fr] gap-2 mt-1">
+        <button type="button" data-m="del" class="btn bg-white text-rose-600 border border-rose-200 hover:bg-rose-50 px-3.5" aria-label="ลบคะแนนนี้"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+        <button type="button" data-m="cancel" class="btn btn-secondary">ยกเลิก</button>
+        <button type="button" data-m="save" class="btn btn-primary" disabled>บันทึก</button>
+      </div>`,
+    onMount(root) {
+      const save = $('[data-m=save]', root);
+      $$('[data-pick]', root).forEach(b => b.onclick = () => {
+        pick = b.dataset.pick;
+        $$('[data-pick]', root).forEach(x => x.setAttribute('aria-pressed', String(x.dataset.pick === pick)));
+        save.disabled = pick === v.candidateId;
+      });
+      $('[data-m=cancel]', root).onclick = closeModal;
+      save.onclick = async () => {
+        setBusy(save, true);
+        try {
+          await voteCtx.call(ctx, { op: 'updateVote', voterKey: key, candidateId: pick });
+          closeModal(); voteCtx.refresh(ctx);
+          const c = CANDIDATES.find(x => x.id === pick);
+          toast(`แก้ไขแล้ว: ${v.voterName} → ${c ? shortName(c) : ''}`, 'success');
+        } catch (err) { $('#editErr').textContent = err.message; setBusy(save, false); }
+      };
+      $('[data-m=del]', root).onclick = () => confirmModal({
+        icon: 'trash-2', tone: 'rose', danger: true,
+        title: 'ลบคะแนนนี้?',
+        text: `${v.voterName} จะกลับไปโหวตใหม่ได้`,
+        confirmLabel: 'ลบ',
+        onConfirm: async () => {
+          await voteCtx.call(ctx, { op: 'deleteVote', voterKey: key });
+          voteCtx.refresh(ctx);
+          toast('ลบคะแนนแล้ว', 'success');
+        }
+      });
+    }
+  });
+}
+
+function openResetVotes(ctx) {
+  const d = voteCtx.data(ctx);
+  confirmModal({
+    icon: 'rotate-ccw', tone: 'rose', danger: true,
+    title: 'รีเซ็ตผลทั้งหมด?',
+    text: `ลบคะแนน ${d ? d.totalVotes : 0} รายการ ทุกคนโหวตใหม่ได้ (ระบบสำรองข้อมูลไว้ก่อน)`,
+    requireText: 'รีเซ็ต', confirmLabel: 'รีเซ็ตผล',
+    onConfirm: async () => {
+      await voteCtx.call(ctx, { op: 'clearVotes' });
+      voteCtx.refresh(ctx);
+      toast('รีเซ็ตผลเรียบร้อย', 'success');
+    }
+  });
 }
 
 function csvCell(v) {
@@ -1509,6 +1622,8 @@ function previewPhoto(id) {
 Object.assign(ACTIONS, {
   /* ---- ดูคะแนน ---- */
   openScoresPrompt() { openScoresPrompt(); },
+  editVote(el) { openVoteEditor(el.dataset.ctx, el.dataset.key); },
+  resetVotes(el) { openResetVotes(el.dataset.ctx); },
   scClose() { closeScores(); },
   scRefresh(el) { const s = el.querySelector('svg'); if (s) s.classList.add('spin'); refreshScores(false).finally(() => { const t = el.querySelector('svg'); if (t) t.classList.remove('spin'); }); },
   scTab(el) { SC.tab = el.dataset.tab; renderScores(); },
