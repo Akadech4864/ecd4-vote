@@ -110,7 +110,7 @@ const CANDIDATES = [
   { id: 'c04', no: 4,  rank: 'พ.ต.ท.',     first: 'ณรงค์ศักดิ์', last: 'ธงอาญาสิทธิ์', driveId: '1yrKmHlOim-dTE4Ccz8vWlSVCANI6wgk3' },
   { id: 'c05', no: 5,  rank: 'พ.ต.ท.หญิง', first: 'อัมพร',      last: 'จันทะวงศ์',    driveId: '1pccSlwzx-Cp3yzAgDjWJfql9KkNo6etb' },
   { id: 'c06', no: 6,  rank: 'พ.ต.ท.',     first: 'ถิรภัทร',     last: 'ภัททิยธนสาร',  driveId: '' },
-  { id: 'c07', no: 7,  rank: 'พ.ต.ท.',     first: 'อัคเดช',      last: 'ลัดดาวัลย์',    driveId: '1gdR6ku2WqYsgF6-IvsAy5vhl1lnW-LhF' },
+  { id: 'c07', no: 7,  rank: 'พ.ต.ท.',     first: 'อัคเดช',      last: 'ลัดดาวัลย์',    driveId: 'photos/c07.jpg' },
   { id: 'c08', no: 8,  rank: 'พ.ต.ท.',     first: 'ชาญชล',      last: 'พรหมชนะ',      driveId: '1g2hsRko1LzEJCt0oZKNOBeE1oE1YuRjo' },
   { id: 'c09', no: 9,  rank: 'พ.ต.ท.หญิง', first: 'ปวรี',        last: 'เขื่อนเพ็ชร',   driveId: '', initials: 'ปร' },
   { id: 'c10', no: 10, rank: 'พ.ต.ท.',     first: 'นภัส',        last: 'หลักคำ',       driveId: '1q3aSNiCsoPGmuJjKoK2nAYz1jQihtRlE' }
@@ -193,6 +193,7 @@ function photoSources(c, photos) {
   const ov = photos && photos[c.id];
   const raw = (ov != null && String(ov).trim() !== '') ? String(ov).trim() : c.driveId;
   if (!raw) return [];
+  if (/^photos\/[\w.-]+\.(?:jpe?g|png|webp)$/i.test(raw)) return [raw];   // รูปที่เก็บไว้ใน repo
   const id = extractDriveId(raw);
   if (id) return [`https://drive.google.com/thumbnail?id=${id}&sz=w500`, `https://lh3.googleusercontent.com/d/${id}`];
   if (/^https:\/\//i.test(raw)) return [raw];
