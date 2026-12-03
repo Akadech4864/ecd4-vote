@@ -1,17 +1,19 @@
 /**
  * ระบบโหวตหัวหน้างานสอบสวน กก.4 บก.ปอศ. — Google Apps Script Backend
  *
- * ฐานข้อมูล: Google Sheets (ระบุด้วย SPREADSHEET_ID ด้านล่าง)
- *   - ชีต "Votes"  : บันทึกการลงคะแนน (สร้างอัตโนมัติ)
- *   - ชีต "Config" : votingClosed / allowSelfVote / adminPin / candidatePhotos (สร้างอัตโนมัติ)
+ * ฐานข้อมูล: Google Sheets (SPREADSHEET_ID ด้านล่าง) — ชีตทั้งหมดสร้างอัตโนมัติ
+ *   - Votes  : บันทึกการลงคะแนน
+ *   - Config : votingClosed / allowSelfVote / showScores / adminPin / viewPassword / candidatePhotos
+ *   - Voters : รายชื่อผู้มีสิทธิ์ลงคะแนน — แก้ไขในชีตได้ทันที (เพิ่มแถว / ลบแถว / ตั้ง Active = FALSE)
  *
  * API (POST body เป็น JSON แบบ text/plain หรือ GET ?action=status)
  *   สาธารณะ : { action: 'status' }
  *             { action: 'vote', voterName, voterType, candidateId }
+ *   ดูคะแนน  : { action: 'scores', pw, op?: 'setShowScores', show? }      ← รหัสผ่าน = Config.viewPassword
  *   หลังบ้าน : { action: 'admin', pin, op: 'login' | 'data' | 'setConfig' | 'changePin' | 'clearVotes', ... }
  *
- * ข้อมูล "ใครโหวตใคร" ส่งออกเฉพาะ action 'admin' ที่ PIN ถูกต้องเท่านั้น
- * ข้อมูลสาธารณะมีเพียงรายชื่อ (คีย์) ผู้ที่ลงคะแนนแล้ว และผลรวมคะแนนเมื่อปิดโหวตแล้วเท่านั้น
+ * ข้อมูล "ใครโหวตใคร" ส่งออกเฉพาะ action 'scores' / 'admin' ที่รหัสถูกต้องเท่านั้น
+ * หน้าสาธารณะได้ผลเมื่อปิดโหวตแล้ว: อันดับ (และตัวเลขคะแนนเฉพาะเมื่อ showScores = true)
  */
 
 // ไฟล์ Google Sheets ที่ใช้เก็บข้อมูล (เว้นว่าง = ใช้ชีตที่ผูกกับสคริปต์ หรือสร้างไฟล์ใหม่ให้อัตโนมัติ)
@@ -19,14 +21,19 @@ var SPREADSHEET_ID = '1Z4WvrO5axxksX4q155unpsNg0TG_BYiMhly1FlT5c9o';
 
 var SHEET_VOTES = 'Votes';
 var SHEET_CONFIG = 'Config';
+var SHEET_VOTERS = 'Voters';
 var VOTE_HEADERS = ['Timestamp', 'VoterName', 'VoterKey', 'VoterType', 'CandidateId', 'CandidateName'];
+var VOTER_HEADERS = ['Group', 'Name', 'Active', 'Note'];
+var DEFAULT_VIEW_PASSWORD = 'Arthur4864';
 var DEFAULT_CONFIG = [
   ['votingClosed', 'false', 'true = ปิดโหวตและแสดงหน้าประกาศผล'],
   ['allowSelfVote', 'false', 'true = อนุญาตให้ผู้สมัครโหวตตนเอง'],
-  ['adminPin', '4444', 'รหัส PIN เข้าหลังบ้าน (ตัวเลข 4–8 หลัก)'],
+  ['showScores', 'false', 'true = หน้าประกาศผลแสดงตัวเลขคะแนน / false = แสดงเฉพาะอันดับ'],
+  ['adminPin', '4444', 'รหัส PIN หลังบ้าน (ตัวเลข 4–8 หลัก)'],
+  ['viewPassword', DEFAULT_VIEW_PASSWORD, 'รหัสผ่านปุ่ม "ดูคะแนน" (แก้ในช่องนี้ได้โดยตรง)'],
   ['candidatePhotos', '{}', 'JSON: รหัสผู้สมัคร → ลิงก์/ID รูปบน Google Drive']
 ];
-var PIN_MAX_FAILS = 8;          // ใส่ PIN ผิดเกินจำนวนนี้ → ล็อก
+var PIN_MAX_FAILS = 8;          // ใส่รหัสผิดเกินจำนวนนี้ → ล็อก
 var PIN_LOCK_SECONDS = 300;     // ระยะเวลาล็อก (วินาที)
 
 // ต้องตรงกับ CANDIDATES ใน index.html (id และชื่อ)
@@ -42,6 +49,27 @@ var CANDIDATES = [
   { id: 'c10', no: 10, name: 'พ.ต.ท. นภัส หลักคำ' }
 ];
 
+// รายชื่อผู้มีสิทธิ์เริ่มต้น (ใช้เมื่อสร้างชีต Voters ครั้งแรกเท่านั้น)
+// อ้างอิงคำสั่ง บช.ก. ที่ 310–313/2569 ลง 30 พ.ย. 2569 — คัดเฉพาะตำแหน่งที่มีคำว่า "สอบสวน" ใน กก.4 บก.ปอศ.
+var VOTER_GROUP_TITLES = [
+  'รอง ผกก.(สอบสวน) กก.4 บก.ปอศ.',
+  'สว.(สอบสวน) กก.4 บก.ปอศ.',
+  'รอง สว.(สอบสวน) กก.4 บก.ปอศ.'
+];
+var VOTER_SEED = [
+  [0, 'พ.ต.ท. เริงชัย ชุดพิมาย'], [0, 'พ.ต.ท. อดิศักดิ์ เหล่าดี'], [0, 'พ.ต.ท. ณรงค์ศักดิ์ ธงอาญาสิทธิ์'],
+  [0, 'พ.ต.ท.หญิง อัมพร จันทะวงศ์'], [0, 'พ.ต.ท. ถิรภัทร ภัททิยธนสาร'], [0, 'พ.ต.ท. อัคเดช ลัดดาวัลย์'],
+  [0, 'พ.ต.ท. ชาญชล พรหมชนะ'], [0, 'พ.ต.ท.หญิง ปวรี เขื่อนเพ็ชร'], [0, 'พ.ต.ท. นภัส หลักคำ'],
+  [0, 'พ.ต.ท. ธนาเศรษฐ์ อภิวัชร์ชัยยังกูร'],
+  [1, 'พ.ต.ท. ธนาธิป วังคีรี'], [1, 'ว่าที่ พ.ต.ท.หญิง ณิชากร อุดมทรัพย์'], [1, 'พ.ต.ท. อภิชัย ไชยสุภาพ'],
+  [1, 'พ.ต.ต. เจษฎา เหมโก'], [1, 'ว่าที่ พ.ต.ต. สายชล จำนงค์พันธ์'], [1, 'ร.ต.อ. วิวัฒน์ชัย เกษีสังข์'],
+  [1, 'ร.ต.อ. สถาพร โสตถิยิ้ม'], [1, 'ว่าที่ พ.ต.ต.หญิง ชนากานต์ นิรัมย์'], [1, 'ว่าที่ พ.ต.ต.หญิง พรรษาวดี คล้อยระยับ'],
+  [1, 'ว่าที่ พ.ต.ต. ภัคนิจ ถนอมจิตร'],
+  [2, 'ร.ต.อ. ศิริชัย ทองแสง'], [2, 'ร.ต.อ. ทญาภพป ไชยคำ'], [2, 'ร.ต.อ. หลักทรัพย์ ศรีประเสริฐ'],
+  [2, 'ร.ต.อ. ธนารักษ์ เข็มกำเนิด'], [2, 'ร.ต.อ. วีระยุทธ์ เพ็งเลิศ'], [2, 'ร.ต.ท. ธนาธรณ์ พรพยุหเกียรติ'],
+  [2, 'ร.ต.ท. ภาสกร ชัยอนันต์ตระกูล'], [2, 'ร.ต.ท. เจตน์สฤษฎิ์ เหลี่ยมแก้ว'], [2, 'ร.ต.ท. ฉัตรชัย เดชห่วง']
+];
+
 /* ============================== Entry points ============================== */
 
 /** รันครั้งแรกจากเมนู Run เพื่ออนุญาตสิทธิ์และสร้างชีต */
@@ -54,7 +82,7 @@ function setup() {
 
 function doGet(e) {
   var p = (e && e.parameter) || {};
-  // GET รองรับเฉพาะข้อมูลสาธารณะ (ไม่รับ PIN ผ่าน URL)
+  // GET รองรับเฉพาะข้อมูลสาธารณะ (ไม่รับรหัสผ่านผ่าน URL)
   if (!p.action || p.action === 'status') return respond_(route_({ action: 'status' }));
   return respond_({ ok: false, code: 'BAD_METHOD', error: 'กรุณาใช้ POST' });
 }
@@ -74,6 +102,7 @@ function route_(req) {
     switch (req.action) {
       case 'status': return publicStatus_();
       case 'vote':   return castVote_(req);
+      case 'scores': return scoresOp_(req);
       case 'admin':  return adminOp_(req);
       default:       return { ok: false, code: 'BAD_ACTION', error: 'ไม่รู้จักคำสั่ง' };
     }
@@ -127,8 +156,19 @@ function ensureSheets_(ss) {
     votes = ss.insertSheet(SHEET_VOTES);
     votes.getRange(1, 1, 1, VOTE_HEADERS.length).setValues([VOTE_HEADERS]).setFontWeight('bold');
     votes.setFrozenRows(1);
-    votes.getRange('A2:A').setNumberFormat('yyyy-mm-dd hh:mm:ss');
+    votes.getRange('A:A').setNumberFormat('yyyy-mm-dd hh:mm:ss');
   }
+
+  var voters = ss.getSheetByName(SHEET_VOTERS);
+  if (!voters) {
+    voters = ss.insertSheet(SHEET_VOTERS);
+    voters.getRange('A:B').setNumberFormat('@');
+    voters.getRange(1, 1, 1, VOTER_HEADERS.length).setValues([VOTER_HEADERS]).setFontWeight('bold');
+    voters.setFrozenRows(1);
+    var seed = VOTER_SEED.map(function (s) { return [VOTER_GROUP_TITLES[s[0]], s[1], true, '']; });
+    voters.getRange(2, 1, seed.length, VOTER_HEADERS.length).setValues(seed);
+  }
+
   var cfg = ss.getSheetByName(SHEET_CONFIG);
   if (!cfg) {
     cfg = ss.insertSheet(SHEET_CONFIG);
@@ -145,7 +185,7 @@ function ensureSheets_(ss) {
       map[DEFAULT_CONFIG[i][0]] = DEFAULT_CONFIG[i][1];
     }
   }
-  return { ss: ss, votes: votes, config: cfg, configMap: map };
+  return { ss: ss, votes: votes, voters: voters, config: cfg, configMap: map };
 }
 
 function readConfigMap_(cfg) {
@@ -164,10 +204,13 @@ function getConfig_(sh) {
   var m = sh.configMap;
   var photos = {};
   try { photos = JSON.parse(m.candidatePhotos || '{}') || {}; } catch (e) { photos = {}; }
+  var viewPw = String(m.viewPassword == null ? '' : m.viewPassword).trim();
   return {
     votingClosed: toBool_(m.votingClosed),
     allowSelfVote: toBool_(m.allowSelfVote),
+    showScores: toBool_(m.showScores),
     adminPin: String(m.adminPin || '4444').trim(),
+    viewPassword: viewPw || DEFAULT_VIEW_PASSWORD,   // ห้ามว่าง: ช่องว่างจะกลับไปใช้ค่าเริ่มต้น
     photos: photos
   };
 }
@@ -212,10 +255,44 @@ function readVotes_(sheet) {
   return out;
 }
 
+/** รายชื่อผู้มีสิทธิ์จากชีต Voters (ข้ามแถวที่ Active = FALSE และชื่อซ้ำ) */
+function readVoters_(sheet) {
+  var last = sheet.getLastRow();
+  if (last < 2) return [];
+  var vals = sheet.getRange(2, 1, last - 1, VOTER_HEADERS.length).getValues();
+  var out = [], seen = {};
+  for (var i = 0; i < vals.length; i++) {
+    var name = collapseName_(vals[i][1]);
+    var active = String(vals[i][2]).trim().toUpperCase();
+    if (!name || active === 'FALSE' || active === 'NO' || active === '0') continue;
+    var key = voterKey_(name);
+    if (!key || seen[key]) continue;
+    seen[key] = true;
+    out.push({ name: name, group: collapseName_(vals[i][0]) || 'อื่นๆ', key: key });
+  }
+  return out;
+}
+
 function tally_(votes) {
   var counts = {};
   for (var i = 0; i < votes.length; i++) counts[votes[i].candidateId] = (counts[votes[i].candidateId] || 0) + 1;
   return CANDIDATES.map(function (c) { return { id: c.id, count: counts[c.id] || 0 }; });
+}
+
+/** อันดับแบบคะแนนเท่ากันได้อันดับเดียวกัน (1, 1, 3) — withCounts=false จะไม่ส่งตัวเลขคะแนนออกไป */
+function rankResults_(votes, withCounts) {
+  var rows = tally_(votes);                         // เรียงตามลำดับผู้สมัคร → sort แบบ stable
+  rows.sort(function (a, b) { return b.count - a.count; });
+  var rank = 0, prev = null;
+  for (var i = 0; i < rows.length; i++) {
+    if (rows[i].count !== prev) { rank = i + 1; prev = rows[i].count; }
+    rows[i].rank = rank;
+  }
+  return rows.map(function (r) {
+    var o = { id: r.id, rank: r.rank };
+    if (withCounts) o.count = r.count;
+    return o;
+  });
 }
 
 function findCandidate_(id) {
@@ -229,17 +306,18 @@ function publicStatus_(sh) {
   sh = sh || ensureSheets_(getSpreadsheet_());
   var cfg = getConfig_(sh);
   var votes = readVotes_(sh.votes);
-  var keys = votes.map(function (v) { return v.voterKey; }).sort();
   var out = {
     ok: true,
     votingClosed: cfg.votingClosed,
     allowSelfVote: cfg.allowSelfVote,
+    showScores: cfg.showScores,
     photos: cfg.photos,
-    votedKeys: keys,              // เฉพาะ "ใครลงแล้ว" — ไม่มีข้อมูลว่าโหวตให้ใคร
+    voters: readVoters_(sh.voters),
+    votedKeys: votes.map(function (v) { return v.voterKey; }).sort(),   // เฉพาะ "ใครลงแล้ว" — ไม่มีว่าโหวตให้ใคร
     totalVotes: votes.length,
     serverTime: new Date().toISOString()
   };
-  if (cfg.votingClosed) out.results = tally_(votes);   // ผลรวมเปิดเผยเมื่อปิดโหวตแล้วเท่านั้น
+  if (cfg.votingClosed) out.results = rankResults_(votes, cfg.showScores);
   return out;
 }
 
@@ -273,7 +351,35 @@ function castVote_(req) {
   return st;
 }
 
-/* ============================== Admin API ============================== */
+/* ============================== ดูคะแนน (รหัสผ่าน viewPassword) ============================== */
+
+function scoresOp_(req) {
+  var cache = CacheService.getScriptCache();
+  var fails = Number(cache.get('pwFails') || 0);
+  if (fails >= PIN_MAX_FAILS) return { ok: false, code: 'LOCKED', error: 'ใส่รหัสผ่านผิดหลายครั้ง ระบบล็อกชั่วคราว 5 นาที' };
+
+  var sh = ensureSheets_(getSpreadsheet_());
+  var cfg = getConfig_(sh);
+  if (String(req.pw == null ? '' : req.pw).trim() !== cfg.viewPassword) {
+    cache.put('pwFails', String(fails + 1), PIN_LOCK_SECONDS);
+    Utilities.sleep(500);
+    return { ok: false, code: 'BAD_PW', error: 'รหัสผ่านไม่ถูกต้อง' };
+  }
+
+  if (req.op === 'setShowScores') {
+    var lock = LockService.getScriptLock();
+    if (!lock.tryLock(20000)) return { ok: false, code: 'BUSY', error: 'ระบบกำลังทำงาน กรุณาลองใหม่' };
+    try {
+      setConfigValue_(sh, 'showScores', req.show ? 'true' : 'false');
+      SpreadsheetApp.flush();
+    } finally {
+      lock.releaseLock();
+    }
+  }
+  return adminData_(sh);
+}
+
+/* ============================== Admin API (PIN) ============================== */
 
 function adminOp_(req) {
   var cache = CacheService.getScriptCache();
@@ -297,6 +403,7 @@ function adminOp_(req) {
     if (op === 'setConfig') {
       if ('votingClosed' in req) setConfigValue_(sh, 'votingClosed', req.votingClosed ? 'true' : 'false');
       if ('allowSelfVote' in req) setConfigValue_(sh, 'allowSelfVote', req.allowSelfVote ? 'true' : 'false');
+      if ('showScores' in req) setConfigValue_(sh, 'showScores', req.showScores ? 'true' : 'false');
       if (req.photos && typeof req.photos === 'object') setConfigValue_(sh, 'candidatePhotos', JSON.stringify(sanitizePhotos_(req.photos)));
     } else if (op === 'changePin') {
       var np = String(req.newPin == null ? '' : req.newPin).trim();
@@ -337,7 +444,8 @@ function adminData_(sh) {
   var votes = readVotes_(sh.votes);
   return {
     ok: true,
-    config: { votingClosed: cfg.votingClosed, allowSelfVote: cfg.allowSelfVote, photos: cfg.photos },
+    config: { votingClosed: cfg.votingClosed, allowSelfVote: cfg.allowSelfVote, showScores: cfg.showScores, photos: cfg.photos },
+    voters: readVoters_(sh.voters),
     votes: votes,
     results: tally_(votes),
     votedKeys: votes.map(function (v) { return v.voterKey; }),

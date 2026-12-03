@@ -66,13 +66,19 @@
       <div class="text-[15px] font-semibold tracking-tight truncate">เลือกหัวหน้างานสอบสวน</div>
       <div class="text-xs text-slate-500">กก.4 บก.ปอศ.</div>
     </div>
-    <span id="modeBadge" class="ml-auto"></span>
+    <div class="ml-auto flex items-center gap-2 shrink-0">
+      <span id="modeBadge"></span>
+      <button type="button" data-act="openScoresPrompt" class="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 active:scale-[.98] transition">
+        <i data-lucide="chart-no-axes-column" class="w-3.5 h-3.5"></i>ดูคะแนน
+      </button>
+    </div>
   </div>
 </header>
 
 <main id="main" class="max-w-md mx-auto px-4 pt-4 pb-36"></main>
 <div id="footer"></div>
 <div id="adminRoot"></div>
+<div id="scoresRoot"></div>
 <div id="modalRoot"></div>
 <div id="toastRoot" class="fixed top-3 inset-x-0 z-[70] px-4 space-y-2 pointer-events-none"></div>
 
@@ -90,36 +96,40 @@ const LS_KEYS = { url: 'ecd4_gas_url', votes: 'ecd4_local_votes', config: 'ecd4_
 const POLL_VOTER_MS = 15000;
 const POLL_ADMIN_MS = 8000;
 
-/* ---------------- ผู้สมัคร (รอง ผกก.(สอบสวน) กก.4 บก.ปอศ.) ---------------- */
+/* ---------------- ผู้สมัคร (รอง ผกก.(สอบสวน) กก.4 บก.ปอศ.) — ต้องตรงกับ Code.gs ---------------- */
 const CANDIDATES = [
   { id: 'c01', no: 1,  rank: 'พ.ต.ท.',     first: 'เริงชัย',     last: 'ชุดพิมาย',     driveId: '', initials: 'รช' },
   { id: 'c03', no: 3,  rank: 'พ.ต.ท.',     first: 'อดิศักดิ์',   last: 'เหล่าดี',      driveId: '1t5vCj0SCPVanrKxZmSlzQZQqitxjl6by' },
   { id: 'c04', no: 4,  rank: 'พ.ต.ท.',     first: 'ณรงค์ศักดิ์', last: 'ธงอาญาสิทธิ์', driveId: '1yrKmHlOim-dTE4Ccz8vWlSVCANI6wgk3' },
   { id: 'c05', no: 5,  rank: 'พ.ต.ท.หญิง', first: 'อัมพร',      last: 'จันทะวงศ์',    driveId: '1pccSlwzx-Cp3yzAgDjWJfql9KkNo6etb' },
-  { id: 'c06', no: 6,  rank: 'พ.ต.ท.',     first: 'ถิรภัทร',     last: 'ภัททิยธนสาร',  driveId: '1MJ3ZFzLm1nM56GePuULfW1yVkq4b4OuQ' },
+  { id: 'c06', no: 6,  rank: 'พ.ต.ท.',     first: 'ถิรภัทร',     last: 'ภัททิยธนสาร',  driveId: '' },
   { id: 'c07', no: 7,  rank: 'พ.ต.ท.',     first: 'อัคเดช',      last: 'ลัดดาวัลย์',    driveId: '1gdR6ku2WqYsgF6-IvsAy5vhl1lnW-LhF' },
   { id: 'c08', no: 8,  rank: 'พ.ต.ท.',     first: 'ชาญชล',      last: 'พรหมชนะ',      driveId: '1g2hsRko1LzEJCt0oZKNOBeE1oE1YuRjo' },
   { id: 'c09', no: 9,  rank: 'พ.ต.ท.หญิง', first: 'ปวรี',        last: 'เขื่อนเพ็ชร',   driveId: '', initials: 'ปร' },
   { id: 'c10', no: 10, rank: 'พ.ต.ท.',     first: 'นภัส',        last: 'หลักคำ',       driveId: '1q3aSNiCsoPGmuJjKoK2nAYz1jQihtRlE' }
 ];
 
-/* ---------------- ผู้มีสิทธิ์ลงคะแนน (ตำแหน่ง "สอบสวน" กก.4 บก.ปอศ. 27 นาย) ---------------- */
+/* ---------------- ผู้มีสิทธิ์ลงคะแนน — ใช้เฉพาะโหมดทดสอบ ----------------
+ * โหมดเชื่อมต่อ Google Sheets จะอ่านรายชื่อจากชีต "Voters" แทน (แก้ไขในชีตได้ทันที)
+ * อ้างอิงคำสั่ง บช.ก. ที่ 310–313/2569 ลง 30 พ.ย. 2569 (ต้องตรงกับ VOTER_SEED ใน Code.gs)
+ */
 const VOTER_GROUPS = [
   { title: 'รอง ผกก.(สอบสวน) กก.4 บก.ปอศ.', names: [
     'พ.ต.ท. เริงชัย ชุดพิมาย', 'พ.ต.ท. อดิศักดิ์ เหล่าดี', 'พ.ต.ท. ณรงค์ศักดิ์ ธงอาญาสิทธิ์',
     'พ.ต.ท.หญิง อัมพร จันทะวงศ์', 'พ.ต.ท. ถิรภัทร ภัททิยธนสาร', 'พ.ต.ท. อัคเดช ลัดดาวัลย์',
     'พ.ต.ท. ชาญชล พรหมชนะ', 'พ.ต.ท.หญิง ปวรี เขื่อนเพ็ชร', 'พ.ต.ท. นภัส หลักคำ',
-    'พ.ต.ท. ไพศาล กลีบบัว', 'พ.ต.ท. วงศกร เก่งล้วนหวัด'
+    'พ.ต.ท. ธนาเศรษฐ์ อภิวัชร์ชัยยังกูร'
   ] },
   { title: 'สว.(สอบสวน) กก.4 บก.ปอศ.', names: [
-    'พ.ต.ท. ธนาธิป วังคีรี', 'พ.ต.ท.หญิง ณิชากร อุดมทรัพย์', 'พ.ต.ท. อภิชัย ไชยสุภาพ',
-    'พ.ต.ต. เจษฎา เหมโก', 'ว่าที่ พ.ต.ต. สายชล จำนงค์พันธ์'
+    'พ.ต.ท. ธนาธิป วังคีรี', 'ว่าที่ พ.ต.ท.หญิง ณิชากร อุดมทรัพย์', 'พ.ต.ท. อภิชัย ไชยสุภาพ',
+    'พ.ต.ต. เจษฎา เหมโก', 'ว่าที่ พ.ต.ต. สายชล จำนงค์พันธ์', 'ร.ต.อ. วิวัฒน์ชัย เกษีสังข์',
+    'ร.ต.อ. สถาพร โสตถิยิ้ม', 'ว่าที่ พ.ต.ต.หญิง ชนากานต์ นิรัมย์', 'ว่าที่ พ.ต.ต.หญิง พรรษาวดี คล้อยระยับ',
+    'ว่าที่ พ.ต.ต. ภัคนิจ ถนอมจิตร'
   ] },
   { title: 'รอง สว.(สอบสวน) กก.4 บก.ปอศ.', names: [
-    'ร.ต.อ. ศิริชัย ทองแสง', 'ร.ต.อ. ทญาภพป ไชยคำ', 'ร.ต.อ. วิวัฒน์ชัย เกษีสังข์',
-    'ร.ต.อ. หลักทรัพย์ ศรีประเสริฐ', 'ร.ต.อ. สถาพร โสตถิยิ้ม', 'ร.ต.อ. ธนารักษ์ เข็มกำเนิด',
-    'ร.ต.อ. วีระยุทธ์ เพ็งเลิศ', 'ร.ต.ท. ธนาธรณ์ พรพยุหเกียรติ', 'ร.ต.ท. ภาสกร ชัยอนันต์ตระกูล',
-    'ร.ต.ท. เจตน์สฤษฎิ์ เหลี่ยมแก้ว', 'ร.ต.ท. ฉัตรชัย เดชห่วง'
+    'ร.ต.อ. ศิริชัย ทองแสง', 'ร.ต.อ. ทญาภพป ไชยคำ', 'ร.ต.อ. หลักทรัพย์ ศรีประเสริฐ',
+    'ร.ต.อ. ธนารักษ์ เข็มกำเนิด', 'ร.ต.อ. วีระยุทธ์ เพ็งเลิศ', 'ร.ต.ท. ธนาธรณ์ พรพยุหเกียรติ',
+    'ร.ต.ท. ภาสกร ชัยอนันต์ตระกูล', 'ร.ต.ท. เจตน์สฤษฎิ์ เหลี่ยมแก้ว', 'ร.ต.ท. ฉัตรชัย เดชห่วง'
   ] }
 ];
 
@@ -146,9 +156,6 @@ function initialsOf(c) {
   return f(c.first) + f(c.last);
 }
 
-const ELIGIBLE = VOTER_GROUPS.flatMap((g, gi) => g.names.map(name => ({ name, key: voterKey(name), group: gi })));
-const ELIGIBLE_KEYS = new Set(ELIGIBLE.map(v => v.key));
-
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 function esc(s) {
@@ -161,6 +168,8 @@ function fmtTime(ts) {
   if (isNaN(d)) return String(ts || '');
   return d.toLocaleString('th-TH', { day: 'numeric', month: 'short', year: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
+function fmtClock(ts) { const d = new Date(ts); return isNaN(d) ? '' : d.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', second: '2-digit' }); }
+function fmtDay(ts) { const d = new Date(ts); return isNaN(d) ? String(ts || '') : d.toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' }); }
 
 /* ---------------- รูปภาพ (Drive thumbnail → lh3 → ตัวย่อ) ---------------- */
 function extractDriveId(s) {
@@ -230,14 +239,25 @@ const MSG = {
   SELF_VOTE: 'ไม่อนุญาตให้ลงคะแนนให้ตนเอง',
   ALREADY_VOTED: 'ชื่อนี้ได้ลงคะแนนไปแล้ว',
   BAD_PIN: 'รหัส PIN ไม่ถูกต้อง',
+  BAD_PW: 'รหัสผ่านไม่ถูกต้อง',
   INVALID_PIN: 'PIN ต้องเป็นตัวเลข 4–8 หลัก',
   BAD_OP: 'ไม่รู้จักคำสั่ง'
 };
 function fail(code) { const e = new Error(MSG[code] || code); e.code = code; throw e; }
 function lsGet(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } }
 function lsSet(k, v) { localStorage.setItem(k, JSON.stringify(v)); }
-function localCfg() { return Object.assign({ votingClosed: false, allowSelfVote: false, adminPin: '4444', photos: {} }, lsGet(LS_KEYS.config, {})); }
+function localCfg() {
+  return Object.assign({ votingClosed: false, allowSelfVote: false, showScores: false, adminPin: '4444', viewPassword: 'Arthur4864', photos: {} }, lsGet(LS_KEYS.config, {}));
+}
+function localVoters() { return VOTER_GROUPS.flatMap(g => g.names.map(name => ({ name, key: voterKey(name), group: g.title }))); }
 function tally(votes) { return CANDIDATES.map(c => ({ id: c.id, count: votes.filter(v => v.candidateId === c.id).length })); }
+function rankOut(votes, withCounts) {
+  const rows = tally(votes);
+  rows.sort((a, b) => b.count - a.count);
+  let rank = 0, prev = null;
+  rows.forEach((r, i) => { if (r.count !== prev) { rank = i + 1; prev = r.count; } r.rank = rank; });
+  return rows.map(r => withCounts ? { id: r.id, rank: r.rank, count: r.count } : { id: r.id, rank: r.rank });
+}
 function sanitizePhotos(obj) {
   const out = {};
   CANDIDATES.forEach(c => {
@@ -248,15 +268,16 @@ function sanitizePhotos(obj) {
 }
 function localStatus() {
   const cfg = localCfg(), votes = lsGet(LS_KEYS.votes, []);
-  const out = { ok: true, votingClosed: !!cfg.votingClosed, allowSelfVote: !!cfg.allowSelfVote, photos: cfg.photos || {},
-    votedKeys: votes.map(v => v.voterKey).sort(), totalVotes: votes.length, serverTime: new Date().toISOString() };
-  if (cfg.votingClosed) out.results = tally(votes);
+  const out = { ok: true, votingClosed: !!cfg.votingClosed, allowSelfVote: !!cfg.allowSelfVote, showScores: !!cfg.showScores,
+    photos: cfg.photos || {}, voters: localVoters(), votedKeys: votes.map(v => v.voterKey).sort(), totalVotes: votes.length,
+    serverTime: new Date().toISOString() };
+  if (cfg.votingClosed) out.results = rankOut(votes, !!cfg.showScores);
   return out;
 }
 function localAdminData() {
   const cfg = localCfg(), votes = lsGet(LS_KEYS.votes, []);
-  return { ok: true, config: { votingClosed: !!cfg.votingClosed, allowSelfVote: !!cfg.allowSelfVote, photos: cfg.photos || {} },
-    votes, results: tally(votes), votedKeys: votes.map(v => v.voterKey), totalVotes: votes.length, serverTime: new Date().toISOString() };
+  return { ok: true, config: { votingClosed: !!cfg.votingClosed, allowSelfVote: !!cfg.allowSelfVote, showScores: !!cfg.showScores, photos: cfg.photos || {} },
+    voters: localVoters(), votes, results: tally(votes), votedKeys: votes.map(v => v.voterKey), totalVotes: votes.length, serverTime: new Date().toISOString() };
 }
 async function localHandle(p) {
   await new Promise(r => setTimeout(r, 180));
@@ -276,12 +297,19 @@ async function localHandle(p) {
     lsSet(LS_KEYS.votes, votes);
     return Object.assign(localStatus(), { voted: true });
   }
+  if (p.action === 'scores') {
+    const cfg = localCfg();
+    if (String(p.pw == null ? '' : p.pw).trim() !== String(cfg.viewPassword)) fail('BAD_PW');
+    if (p.op === 'setShowScores') { cfg.showScores = !!p.show; lsSet(LS_KEYS.config, cfg); }
+    return localAdminData();
+  }
   if (p.action === 'admin') {
     const cfg = localCfg();
     if (String(p.pin || '') !== String(cfg.adminPin)) fail('BAD_PIN');
     if (p.op === 'setConfig') {
       if ('votingClosed' in p) cfg.votingClosed = !!p.votingClosed;
       if ('allowSelfVote' in p) cfg.allowSelfVote = !!p.allowSelfVote;
+      if ('showScores' in p) cfg.showScores = !!p.showScores;
       if (p.photos) cfg.photos = sanitizePhotos(p.photos);
       lsSet(LS_KEYS.config, cfg);
     } else if (p.op === 'changePin') {
@@ -305,22 +333,38 @@ const S = {
   candidateId: null, done: false, showPending: false
 };
 const A = { open: false, pin: null, data: null, tab: 'results', search: '', timer: null, lastSync: null };
+const SC = { open: false, pw: null, data: null, tab: 'rank', search: '', timer: null, lastSync: null };
 const charts = {};
 
+/** รายชื่อผู้มีสิทธิ์ (มาจากชีต Voters หรือรายชื่อโหมดทดสอบ) */
+const roster = st => (st && Array.isArray(st.voters)) ? st.voters : [];
+function groupsOf(list) { const out = []; list.forEach(v => { if (!out.includes(v.group)) out.push(v.group); }); return out; }
 function stats(st) {
+  const list = roster(st);
   const keys = (st && st.votedKeys) || [];
   const voted = new Set(keys);
-  const votedEligible = ELIGIBLE.filter(v => voted.has(v.key)).length;
-  const pending = ELIGIBLE.filter(v => !voted.has(v.key));
-  const extra = keys.filter(k => !ELIGIBLE_KEYS.has(k)).length;
-  return { total: ELIGIBLE.length, votedEligible, pending, extra };
+  const known = new Set(list.map(v => v.key));
+  const votedEligible = list.filter(v => voted.has(v.key)).length;
+  const pending = list.filter(v => !voted.has(v.key));
+  const extra = keys.filter(k => !known.has(k)).length;
+  return { total: list.length, votedEligible, pending, extra };
 }
+/** เรียงผลคะแนน — ถ้ามีตัวเลขคะแนนจะคำนวณอันดับเอง ถ้าไม่มี (หน้าประกาศแบบซ่อนคะแนน) ใช้อันดับจากเซิร์ฟเวอร์ */
 function rankResults(results) {
+  const list = results || [];
   const map = {};
-  (results || []).forEach(r => { map[r.id] = Number(r.count) || 0; });
-  const rows = CANDIDATES.map(c => ({ c, count: map[c.id] || 0 }));
-  rows.sort((a, b) => b.count - a.count || a.c.no - b.c.no);
-  rows.forEach((r, i) => { r.rank = (i > 0 && r.count === rows[i - 1].count) ? rows[i - 1].rank : i + 1; });
+  list.forEach(r => { map[r.id] = r; });
+  const hasCounts = list.some(r => typeof r.count === 'number');
+  const rows = CANDIDATES.map(c => {
+    const r = map[c.id] || {};
+    return { c, count: typeof r.count === 'number' ? r.count : (hasCounts ? 0 : null), rank: r.rank || 0 };
+  });
+  if (hasCounts) {
+    rows.sort((a, b) => b.count - a.count || a.c.no - b.c.no);
+    rows.forEach((r, i) => { r.rank = (i > 0 && r.count === rows[i - 1].count) ? rows[i - 1].rank : i + 1; });
+  } else {
+    rows.sort((a, b) => (a.rank || 99) - (b.rank || 99) || a.c.no - b.c.no);
+  }
   return rows;
 }
 
@@ -356,7 +400,7 @@ function showModal({ html, onMount, dismissible = true }) {
 }
 function closeModal() {
   $('#modalRoot').innerHTML = '';
-  if (!A.open) document.body.style.overflow = '';
+  if (!A.open && !SC.open) document.body.style.overflow = '';
 }
 function setBusy(btn, on) {
   if (!btn) return;
@@ -403,9 +447,6 @@ function confirmModal({ icon = 'circle-help', tone = 'slate', title, text = '', 
     }
   });
 }
-document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && $('#modalRoot').innerHTML && $('#modalRoot').dataset.dismissible === '1') closeModal();
-});
 
 /* =====================================================================
  *  Voter views
@@ -418,8 +459,8 @@ function render() {
   if (S.status.votingClosed) {
     main.innerHTML = resultsHTML();
     renderFooter(); icons();
-    const ranked = rankResults(S.status.results);
-    renderBarChart('resultChart', ranked, ranked.reduce((a, r) => a + r.count, 0));
+    if (S.status.showScores) renderBarChart('resultChart', rankResults(S.status.results), S.status.totalVotes || 0);
+    else if (charts.resultChart) { charts.resultChart.destroy(); delete charts.resultChart; }
     return;
   }
   main.innerHTML = S.done ? doneHTML() : (S.step === 1 ? step1HTML() : step2HTML());
@@ -449,7 +490,7 @@ function errorHTML() {
 
 function statusCardHTML() {
   const d = stats(S.status);
-  const p = Math.round(d.votedEligible / d.total * 100);
+  const p = d.total ? Math.round(d.votedEligible / d.total * 100) : 0;
   return `
   <div class="card p-4">
     <div class="flex items-start justify-between gap-3">
@@ -466,7 +507,7 @@ function statusCardHTML() {
     <div class="mt-3 h-2 rounded-full bg-slate-100 overflow-hidden" role="progressbar" aria-valuenow="${p}" aria-valuemin="0" aria-valuemax="100">
       <div class="h-full rounded-full bg-navy transition-[width] duration-700" style="width:${p}%"></div>
     </div>
-    ${d.extra ? `<p class="mt-2 text-xs text-slate-500">และผู้ลงคะแนนที่พิมพ์ชื่อเองอีก ${d.extra} คน</p>` : ''}
+    ${d.extra ? `<p class="mt-2 text-xs text-slate-500">และผู้ลงคะแนนนอกรายชื่ออีก ${d.extra} คน</p>` : ''}
     <button data-act="togglePending" aria-expanded="${S.showPending}" class="mt-3 -mx-1 w-[calc(100%+.5rem)] flex items-center justify-between rounded-lg px-1 py-1.5 text-sm text-slate-600 hover:text-navy">
       <span class="flex items-center gap-2"><i data-lucide="user-round-search" class="w-4 h-4"></i>รายชื่อผู้มีสิทธิ์ที่ยังไม่ลงชื่อ (${d.pending.length})</span>
       <i data-lucide="chevron-down" class="w-4 h-4 transition-transform ${S.showPending ? 'rotate-180' : ''}"></i>
@@ -477,10 +518,9 @@ function statusCardHTML() {
 
 function pendingListHTML(pending) {
   if (!pending.length) return `<div class="mt-2 rounded-xl bg-emerald-50 text-emerald-700 text-sm px-3 py-2.5 flex items-center gap-2"><i data-lucide="party-popper" class="w-4 h-4"></i>ผู้มีสิทธิ์ลงชื่อครบทุกคนแล้ว</div>`;
-  return `<div class="mt-2 space-y-3 fade-in">${VOTER_GROUPS.map((g, gi) => {
-    const list = pending.filter(v => v.group === gi);
-    if (!list.length) return '';
-    return `<div><div class="text-[11px] font-medium text-slate-400 mb-1">${esc(g.title)}</div>
+  return `<div class="mt-2 space-y-3 fade-in">${groupsOf(pending).map(title => {
+    const list = pending.filter(v => v.group === title);
+    return `<div><div class="text-[11px] font-medium text-slate-400 mb-1">${esc(title)}</div>
       <ul class="space-y-1">${list.map(v => `<li class="text-sm text-slate-700 flex items-center gap-2"><span class="w-1 h-1 rounded-full bg-slate-300"></span>${esc(v.name)}</li>`).join('')}</ul></div>`;
   }).join('')}</div>`;
 }
@@ -526,18 +566,20 @@ function step1HTML() {
 }
 
 function voterListHTML() {
+  const list = roster(S.status);
   const voted = new Set(S.status.votedKeys || []);
   const q = normalizeName(S.search);
   const qk = q.replace(/\s+/g, '');
   let any = false;
-  const html = VOTER_GROUPS.map((g, gi) => {
-    const rows = ELIGIBLE.filter(v => v.group === gi && (!q || normalizeName(v.name).includes(q) || v.key.includes(qk)));
+  const html = groupsOf(list).map(title => {
+    const inGroup = list.filter(v => v.group === title);
+    const rows = inGroup.filter(v => !q || normalizeName(v.name).includes(q) || v.key.includes(qk));
     if (!rows.length) return '';
     any = true;
     return `<div class="mb-1">
       <div class="flex items-center justify-between px-3 pt-3 pb-1.5">
-        <span class="text-[11px] font-semibold text-slate-400 tracking-wide">${esc(g.title)}</span>
-        <span class="text-[11px] text-slate-400">${rows.length} นาย</span>
+        <span class="text-[11px] font-semibold text-slate-400 tracking-wide">${esc(title)}</span>
+        <span class="text-[11px] text-slate-400">${inGroup.length} นาย</span>
       </div>
       ${rows.map(v => {
         const isVoted = voted.has(v.key);
@@ -624,36 +666,42 @@ function chartBoxHTML(id, n) {
   return `<div class="relative w-full" style="height:${n * 34 + 36}px"><canvas id="${id}" aria-label="กราฟคะแนนรวมรายผู้สมัคร" role="img"></canvas></div>`;
 }
 
+/* ---------------- หน้าประกาศผล (หลังปิดโหวต) — ซ่อนตัวเลขได้ด้วย showScores ---------------- */
 function resultsHTML() {
   const st = S.status;
+  const showCounts = !!st.showScores;
   const ranked = rankResults(st.results);
-  const total = ranked.reduce((a, r) => a + r.count, 0);
+  const total = st.totalVotes || 0;
   const d = stats(st);
   const photos = st.photos || {};
-  const winners = ranked.filter(r => r.rank === 1 && r.count > 0);
+  const maxCount = Math.max(0, ...ranked.map(r => r.count || 0));
+  const winners = total > 0 ? ranked.filter(r => r.rank === 1 && (!showCounts || r.count > 0)) : [];
+  const tiles = (showCounts ? tileHTML('คะแนนทั้งหมด', total) : '')
+    + tileHTML('ผู้มีสิทธิ์ที่ลงคะแนน', `${d.votedEligible}/${d.total}`)
+    + tileHTML('สัดส่วนผู้มาลงคะแนน', `${pct1(d.votedEligible, d.total)}%`);
   return `<section class="space-y-4 fade-in">
     <div class="text-center pt-2">
       <span class="badge bg-navy text-white px-3 py-1"><i data-lucide="lock" class="w-3.5 h-3.5"></i>ปิดการลงคะแนนแล้ว</span>
       <h1 class="mt-3 text-2xl font-semibold tracking-tight">ประกาศผลการเลือก</h1>
       <p class="text-sm text-slate-500">หัวหน้างานสอบสวน กก.4 บก.ปอศ.</p>
     </div>
-    ${winners.length ? winnerHTML(winners, total, photos) : `<div class="card p-6 text-center text-sm text-slate-500">ยังไม่มีคะแนน</div>`}
-    <div class="grid grid-cols-3 gap-2">
-      ${tileHTML('คะแนนทั้งหมด', total)}
-      ${tileHTML('ผู้มีสิทธิ์ที่ลงคะแนน', `${d.votedEligible}/${d.total}`)}
-      ${tileHTML('สัดส่วนผู้มาลงคะแนน', `${pct1(d.votedEligible, d.total)}%`)}
-    </div>
-    <div class="card p-4">
+    ${winners.length ? winnerHTML(winners, total, photos, showCounts) : `<div class="card p-6 text-center text-sm text-slate-500">ยังไม่มีคะแนน</div>`}
+    <div class="grid ${showCounts ? 'grid-cols-3' : 'grid-cols-2'} gap-2">${tiles}</div>
+    ${showCounts ? `<div class="card p-4">
       <div class="flex items-center justify-between mb-2"><h3 class="text-sm font-semibold">คะแนนรวมรายผู้สมัคร</h3><span class="text-xs text-slate-400 tabular-nums">${total} คะแนน</span></div>
       ${chartBoxHTML('resultChart', ranked.length)}
-    </div>
-    <div class="card divide-y divide-slate-100">
-      ${ranked.map(r => rankRowHTML(r, total, photos)).join('')}
+    </div>` : ''}
+    <div class="card overflow-hidden">
+      <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
+        <h3 class="text-sm font-semibold">อันดับผลการเลือก</h3>
+        ${showCounts ? '' : '<span class="text-[11px] text-slate-400">แสดงเฉพาะอันดับ</span>'}
+      </div>
+      <div class="divide-y divide-slate-100">${ranked.map(r => rankRowHTML(r, total, photos, showCounts, maxCount)).join('')}</div>
     </div>
   </section>`;
 }
 
-function winnerHTML(winners, total, photos) {
+function winnerHTML(winners, total, photos, showCounts) {
   if (winners.length === 1) {
     const w = winners[0];
     return `<div class="relative overflow-hidden rounded-3xl bg-navy text-white p-5">
@@ -662,16 +710,16 @@ function winnerHTML(winners, total, photos) {
       <div class="relative flex items-center gap-4">
         <div class="w-24 h-24 rounded-2xl overflow-hidden ring-4 ring-white/15 shrink-0">${photoHTML(w.c, photos, 'w-full h-full', 'text-2xl')}</div>
         <div class="min-w-0">
-          <div class="flex items-center gap-1.5 text-xs text-amber-300 font-medium"><i data-lucide="trophy" class="w-3.5 h-3.5"></i>ได้รับเลือกเป็นหัวหน้างานสอบสวน</div>
+          <div class="flex items-center gap-1.5 text-xs text-amber-300 font-medium"><i data-lucide="trophy" class="w-3.5 h-3.5"></i>อันดับ 1 · หัวหน้างานสอบสวน</div>
           <div class="mt-1 text-xs text-slate-300">หมายเลข ${w.c.no} · ${esc(w.c.rank)}</div>
           <div class="text-xl font-semibold leading-snug">${esc(shortName(w.c))}</div>
-          <div class="mt-1 text-sm text-slate-300 tabular-nums">${w.count} คะแนน · ${pct1(w.count, total)}%</div>
+          ${showCounts ? `<div class="mt-1 text-sm text-slate-300 tabular-nums">${w.count} คะแนน · ${pct1(w.count, total)}%</div>` : ''}
         </div>
       </div>
     </div>`;
   }
   return `<div class="rounded-3xl bg-navy text-white p-5">
-    <div class="flex items-center gap-1.5 text-xs text-amber-300 font-medium"><i data-lucide="scale" class="w-3.5 h-3.5"></i>คะแนนสูงสุดเท่ากัน ${winners.length} ท่าน (${winners[0].count} คะแนน)</div>
+    <div class="flex items-center gap-1.5 text-xs text-amber-300 font-medium"><i data-lucide="scale" class="w-3.5 h-3.5"></i>อันดับ 1 ร่วม ${winners.length} ท่าน${showCounts ? ` (${winners[0].count} คะแนนเท่ากัน)` : ''}</div>
     <div class="mt-3 grid grid-cols-2 gap-3">${winners.map(w => `
       <div class="flex items-center gap-2.5 min-w-0">
         <div class="w-12 h-12 rounded-xl overflow-hidden shrink-0 ring-2 ring-white/15">${photoHTML(w.c, photos, 'w-full h-full', 'text-sm')}</div>
@@ -680,20 +728,21 @@ function winnerHTML(winners, total, photos) {
   </div>`;
 }
 
-function rankRowHTML(r, total, photos) {
-  const p = pct1(r.count, total);
-  const lead = r.rank === 1 && r.count > 0;
-  return `<div class="flex items-center gap-3 px-3.5 py-3">
-    <div class="w-6 text-center text-sm font-semibold tabular-nums ${lead ? 'text-navy' : 'text-slate-400'}">${r.rank}</div>
-    <div class="w-11 h-11 rounded-xl overflow-hidden shrink-0">${photoHTML(r.c, photos, 'w-full h-full', 'text-xs')}</div>
-    <div class="flex-1 min-w-0">
-      <div class="text-[11px] text-slate-400">หมายเลข ${r.c.no}</div>
-      <div class="text-sm font-medium truncate">${esc(fullName(r.c))}</div>
-      <div class="mt-1.5 h-1.5 rounded-full bg-slate-100 overflow-hidden"><div class="h-full rounded-full bg-navy" style="width:${p}%"></div></div>
+function rankRowHTML(r, total, photos, showCounts, maxCount) {
+  const lead = r.rank === 1 && total > 0 && (!showCounts || r.count > 0);
+  const head = `
+    <div class="w-8 h-8 rounded-full grid place-items-center text-sm font-semibold tabular-nums shrink-0 ${lead ? 'bg-navy text-white' : 'bg-slate-100 text-slate-500'}">${r.rank}</div>
+    <div class="w-11 h-11 rounded-xl overflow-hidden shrink-0">${photoHTML(r.c, photos, 'w-full h-full', 'text-xs')}</div>`;
+  const name = `<div class="text-[11px] text-slate-400">หมายเลข ${r.c.no}</div><div class="text-sm font-medium truncate">${esc(fullName(r.c))}</div>`;
+  if (!showCounts) return `<div class="flex items-center gap-3 px-3.5 py-3">${head}<div class="flex-1 min-w-0">${name}</div></div>`;
+  const w = maxCount ? r.count / maxCount * 100 : 0;
+  return `<div class="flex items-center gap-3 px-3.5 py-3">${head}
+    <div class="flex-1 min-w-0">${name}
+      <div class="mt-1.5 h-1.5 rounded-full bg-slate-100 overflow-hidden"><div class="h-full rounded-full bg-navy" style="width:${w}%"></div></div>
     </div>
     <div class="text-right shrink-0 w-14">
       <div class="text-sm font-semibold tabular-nums">${r.count}</div>
-      <div class="text-[11px] text-slate-400 tabular-nums">${p}%</div>
+      <div class="text-[11px] text-slate-400 tabular-nums">${pct1(r.count, total)}%</div>
     </div>
   </div>`;
 }
@@ -701,10 +750,10 @@ function rankRowHTML(r, total, photos) {
 /* ---------------- Chart.js (แท่งแนวนอน, single series) ---------------- */
 function renderBarChart(id, ranked, total) {
   const el = document.getElementById(id);
-  if (!el || !window.Chart) return;
-  const labels = ranked.map(r => shortName(r.c));
-  const data = ranked.map(r => r.count);
   const ex = charts[id];
+  if (!el || !window.Chart) { if (ex) { ex.destroy(); delete charts[id]; } return; }
+  const labels = ranked.map(r => shortName(r.c));
+  const data = ranked.map(r => r.count || 0);
   if (ex && ex.canvas === el) {
     ex.data.labels = labels; ex.data.datasets[0].data = data; ex.$total = total; ex.update('none');
     return;
@@ -768,7 +817,7 @@ const ACTIONS = {
   retry() { S.loading = true; render(); loadStatus(); },
   togglePending() { S.showPending = !S.showPending; updateStatusCard(); },
   pickVoter(el) {
-    const v = ELIGIBLE.find(x => x.key === el.dataset.key);
+    const v = roster(S.status).find(x => x.key === el.dataset.key);
     if (!v || (S.status.votedKeys || []).includes(v.key)) return;
     S.voter = { name: v.name, key: v.key, type: 'list' };
     updateVoterList(); renderFooter();
@@ -784,7 +833,7 @@ const ACTIONS = {
       const name = collapseName(S.manualName);
       if (name.length < 4) { toast(MSG.INVALID_NAME, 'error'); return; }
       const key = voterKey(name);
-      const match = ELIGIBLE.find(v => v.key === key);
+      const match = roster(S.status).find(v => v.key === key);
       if (voted.has(key)) { toast(`${match ? match.name : name} ได้ลงคะแนนไปแล้ว`, 'error'); return; }
       if (match) { S.voter = { name: match.name, key, type: 'list' }; toast(`พบชื่อในรายชื่อผู้มีสิทธิ์: ${match.name}`); }
       else S.voter = { name, key, type: 'manual' };
@@ -858,14 +907,13 @@ async function loadStatus(silent = false) {
     const wasLoading = S.loading; S.loading = false;
     const modeChanged = !prev || prev.votingClosed !== st.votingClosed || prev.allowSelfVote !== st.allowSelfVote;
     if (!silent || wasLoading || modeChanged) {
-      if (!$('#modalRoot').innerHTML || modeChanged) { if (modeChanged) closeModal(); render(); }
+      if (!$('#modalRoot').innerHTML || modeChanged) { if (modeChanged && !SC.open && !A.open) closeModal(); render(); }
     } else if (!st.votingClosed) {
       if (S.voter && S.step === 1 && !S.manual && (st.votedKeys || []).includes(S.voter.key)) S.voter = null;
       updateStatusCard();
       if (S.step === 1 && !S.manual && !S.done) { updateVoterList(); renderFooter(); }
     } else {
-      // ปิดโหวตแล้ว — อัปเดตผลแบบเงียบ
-      render();
+      render();   // ปิดโหวตแล้ว — อัปเดตหน้าประกาศผล (รวมการเปิด/ปิดตัวเลขคะแนน)
     }
   } catch (err) {
     if (!S.status) { S.error = err.message; S.loading = false; render(); }
@@ -874,7 +922,245 @@ async function loadStatus(silent = false) {
 }
 
 /* =====================================================================
- *  Hidden admin
+ *  หน้า "ดูคะแนน" — ต้องใส่รหัสผ่าน (ตรวจที่เซิร์ฟเวอร์ ไม่ได้ฝังในหน้าเว็บ)
+ *  แท็บ 1: สรุปอันดับคะแนน · แท็บ 2: ตารางใครโหวตใคร
+ *  สวิตช์ "แสดงตัวเลขคะแนนบนหน้าประกาศ" ควบคุมหน้าประกาศผลสำหรับที่ประชุม
+ * ===================================================================== */
+function openScoresPrompt() {
+  if (SC.open || $('#pwInput')) return;
+  showModal({
+    html: `
+      <div class="text-center">
+        <div class="mx-auto w-12 h-12 rounded-2xl bg-navy text-white grid place-items-center"><i data-lucide="chart-no-axes-column" class="w-5 h-5"></i></div>
+        <h3 class="mt-3 text-lg font-semibold tracking-tight">ดูคะแนนโหวต</h3>
+        <p class="mt-1 text-sm text-slate-500">สำหรับผู้ดูแล — กรอกรหัสผ่านเพื่อเข้าดู</p>
+      </div>
+      <form id="pwForm" class="mt-4" autocomplete="off">
+        <div class="relative">
+          <input id="pwInput" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" aria-label="รหัสผ่านผู้ดูแล" placeholder="รหัสผ่าน"
+            class="input text-center text-lg py-3 pr-11">
+          <button type="button" data-m="peek" class="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg grid place-items-center text-slate-400 hover:text-slate-600" aria-label="แสดงรหัสผ่าน"><i data-lucide="eye" class="w-4 h-4"></i></button>
+        </div>
+        <p id="pwErr" class="text-center text-sm text-rose-600 mt-2 min-h-[1.25rem]"></p>
+        <div class="grid grid-cols-2 gap-2 mt-1">
+          <button type="button" data-m="cancel" class="btn btn-secondary">ยกเลิก</button>
+          <button type="submit" class="btn btn-primary">เข้าดูคะแนน</button>
+        </div>
+      </form>`,
+    onMount(root) {
+      const inp = $('#pwInput');
+      setTimeout(() => inp.focus(), 60);
+      $('[data-m=cancel]', root).onclick = closeModal;
+      $('[data-m=peek]', root).onclick = () => { inp.type = inp.type === 'password' ? 'text' : 'password'; inp.focus(); };
+      $('#pwForm').onsubmit = async ev => {
+        ev.preventDefault();
+        const pw = inp.value;
+        if (!pw.trim()) return;
+        const btn = $('button[type=submit]', root);
+        setBusy(btn, true);
+        try {
+          const res = await api({ action: 'scores', pw });
+          SC.pw = pw; SC.data = res; SC.lastSync = new Date();
+          closeModal(); openScores();
+        } catch (err) {
+          $('#pwErr').textContent = err.message; inp.value = ''; inp.focus(); setBusy(btn, false);
+        }
+      };
+    }
+  });
+}
+
+function openScores() {
+  SC.open = true; SC.tab = 'rank'; SC.search = '';
+  document.body.style.overflow = 'hidden';
+  renderScores();
+  clearInterval(SC.timer);
+  SC.timer = setInterval(() => { if (!document.hidden) refreshScores(true); }, POLL_ADMIN_MS);
+}
+function closeScores() {
+  clearInterval(SC.timer);
+  SC.open = false; SC.pw = null; SC.data = null;
+  $('#scoresRoot').innerHTML = '';
+  if (!A.open) document.body.style.overflow = '';
+}
+async function scoresCall(payload) {
+  const res = await api(Object.assign({ action: 'scores', pw: SC.pw }, payload || {}));
+  SC.data = res; SC.lastSync = new Date();
+  return res;
+}
+async function refreshScores(silent) {
+  if (!SC.open) return;
+  try {
+    await scoresCall();
+    if (!SC.open) return;
+    renderScTop();
+    if (SC.tab === 'rank') renderScBody(); else updateScDetail();
+    if (!silent) toast('อัปเดตข้อมูลล่าสุดแล้ว', 'success');
+  } catch (err) {
+    if (err.code === 'BAD_PW' || err.code === 'LOCKED') { toast('รหัสผ่านถูกเปลี่ยน กรุณาเข้าใหม่', 'error'); closeScores(); }
+    else if (!silent) toast(err.message, 'error');
+  }
+}
+
+function renderScores() {
+  const tabs = [['rank', 'list-ordered', 'อันดับคะแนน'], ['detail', 'table-properties', 'ใครโหวตใคร']];
+  $('#scoresRoot').innerHTML = `
+  <div class="fixed inset-0 z-40 bg-slate-50 overflow-y-auto fade-in" id="scoresScroll">
+    <header class="sticky top-0 z-10 bg-white/90 backdrop-blur-md border-b border-slate-200/70">
+      <div class="max-w-3xl mx-auto px-4 h-14 flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-navy text-white grid place-items-center shrink-0"><i data-lucide="trophy" class="w-5 h-5"></i></div>
+        <div class="leading-tight min-w-0"><div class="text-[15px] font-semibold">คะแนนโหวต</div><div id="scSync" class="text-[11px] text-slate-500 truncate"></div></div>
+        <button data-act="scRefresh" class="ml-auto w-9 h-9 rounded-xl hover:bg-slate-100 grid place-items-center" aria-label="รีเฟรช"><i data-lucide="refresh-cw" class="w-4 h-4"></i></button>
+        <button data-act="scClose" class="w-9 h-9 rounded-xl hover:bg-slate-100 grid place-items-center" aria-label="ปิดหน้าคะแนน"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+    </header>
+    <div class="max-w-3xl mx-auto px-4 py-4 pb-16 space-y-4">
+      <div id="scTop" class="space-y-3"></div>
+      <div class="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-slate-200/70" role="tablist">
+        ${tabs.map(([k, ic, label]) => `<button role="tab" aria-selected="${SC.tab === k}" data-act="scTab" data-tab="${k}"
+          class="flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-[13px] font-medium transition ${SC.tab === k ? 'bg-white text-navy shadow-sm' : 'text-slate-500 hover:text-slate-700'}">
+          <i data-lucide="${ic}" class="w-4 h-4 shrink-0"></i><span class="truncate">${label}</span></button>`).join('')}
+      </div>
+      <div id="scBody"></div>
+    </div>
+  </div>`;
+  renderScTop();
+  renderScBody();
+  icons();
+}
+
+function renderScTop() {
+  const d = SC.data;
+  if (!d || !$('#scTop')) return;
+  const st = stats(d);
+  const on = !!d.config.showScores;
+  const closed = !!d.config.votingClosed;
+  $('#scSync').textContent = `อัปเดต ${SC.lastSync ? SC.lastSync.toLocaleTimeString('th-TH') : '-'} · ${closed ? 'ปิดโหวตแล้ว' : 'กำลังเปิดโหวต'}`;
+  $('#scTop').innerHTML = `
+    <div class="grid grid-cols-3 gap-2">
+      ${tileHTML('โหวตแล้ว', `${st.votedEligible}/${st.total}`)}${tileHTML('คะแนนทั้งหมด', d.totalVotes)}${tileHTML('ยังไม่ลงคะแนน', st.pending.length)}
+    </div>
+    <div class="card p-4 flex items-center gap-3.5">
+      <div class="w-11 h-11 rounded-xl grid place-items-center shrink-0 ${on ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-100 text-slate-500'}"><i data-lucide="${on ? 'eye' : 'eye-off'}" class="w-5 h-5"></i></div>
+      <div class="flex-1 min-w-0">
+        <div class="text-sm font-semibold">แสดงตัวเลขคะแนนบนหน้าประกาศ</div>
+        <div class="text-xs text-slate-500 leading-relaxed">${on ? 'เปิด — หน้าประกาศผลแสดงคะแนนของแต่ละท่าน' : 'ปิด — หน้าประกาศผลแสดงเฉพาะอันดับ (สำหรับเปิดในที่ประชุม)'}${closed ? '' : ' · หน้าประกาศจะแสดงเมื่อปิดโหวต'}</div>
+      </div>
+      ${switchHTML('scToggleShow', on, 'แสดงตัวเลขคะแนนบนหน้าประกาศ')}
+    </div>`;
+  icons();
+}
+
+function renderScBody() {
+  const body = $('#scBody');
+  if (!body || !SC.data) return;
+  if (SC.tab === 'rank') body.innerHTML = scRankHTML();
+  else { body.innerHTML = scDetailHTML(); updateScDetail(); }
+  icons();
+}
+
+function scRankHTML() {
+  const d = SC.data;
+  const ranked = rankResults(d.results);
+  const total = d.totalVotes || 0;
+  const photos = d.config.photos || {};
+  const max = Math.max(0, ...ranked.map(r => r.count || 0));
+  const top = ranked.filter(r => r.count > 0).slice(0, 3);
+  const podium = top.length ? `
+    <div class="relative overflow-hidden rounded-3xl bg-navy text-white p-4 sm:p-5">
+      <div class="absolute -right-12 -top-12 w-44 h-44 rounded-full bg-white/5"></div>
+      <div class="absolute -left-8 -bottom-10 w-32 h-32 rounded-full bg-white/5"></div>
+      <div class="relative flex items-center gap-1.5 text-xs text-amber-300 font-medium mb-4"><i data-lucide="trophy" class="w-3.5 h-3.5"></i>คะแนนสูงสุด</div>
+      <div class="relative grid grid-cols-3 gap-2 sm:gap-4">
+        ${top.map(r => `<div class="flex flex-col items-center text-center min-w-0">
+          <div class="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl overflow-hidden ring-4 ${r.rank === 1 ? 'ring-amber-300/70' : 'ring-white/15'}">${photoHTML(r.c, photos, 'w-full h-full', 'text-xl')}</div>
+          <div class="-mt-3 relative w-7 h-7 rounded-full grid place-items-center text-sm font-bold shadow ${r.rank === 1 ? 'bg-amber-300 text-navy' : 'bg-white text-navy'}">${r.rank}</div>
+          <div class="mt-1.5 text-xs sm:text-sm font-medium leading-snug">${esc(r.c.first)}<br>${esc(r.c.last)}</div>
+          <div class="mt-0.5 text-[11px] text-slate-300 tabular-nums">${r.count} คะแนน · ${pct1(r.count, total)}%</div>
+        </div>`).join('')}
+      </div>
+    </div>` : `<div class="card p-6 text-center text-sm text-slate-500">ยังไม่มีการลงคะแนน</div>`;
+  return `<div class="space-y-4 fade-in">
+    ${podium}
+    <div class="card overflow-hidden">
+      <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
+        <h3 class="text-sm font-semibold">สรุปคะแนนเรียงตามอันดับ</h3><span class="text-xs text-slate-400 tabular-nums">${total} คะแนน</span>
+      </div>
+      <div class="divide-y divide-slate-100">
+        ${ranked.map(r => {
+          const lead = r.rank === 1 && r.count > 0;
+          return `<div class="flex items-center gap-3 px-4 py-3">
+            <div class="w-8 h-8 rounded-full grid place-items-center text-sm font-semibold tabular-nums shrink-0 ${lead ? 'bg-navy text-white' : 'bg-slate-100 text-slate-500'}">${r.rank}</div>
+            <div class="w-11 h-11 rounded-xl overflow-hidden shrink-0">${photoHTML(r.c, photos, 'w-full h-full', 'text-xs')}</div>
+            <div class="flex-1 min-w-0">
+              <div class="text-[11px] text-slate-400">หมายเลข ${r.c.no}</div>
+              <div class="text-sm font-medium truncate">${esc(fullName(r.c))}</div>
+              <div class="mt-1.5 h-2 rounded-full bg-slate-100 overflow-hidden"><div class="h-full rounded-full bg-navy transition-[width] duration-700" style="width:${max ? r.count / max * 100 : 0}%"></div></div>
+            </div>
+            <div class="text-right shrink-0 w-16">
+              <div class="text-lg font-semibold tabular-nums leading-tight">${r.count}</div>
+              <div class="text-[11px] text-slate-400 tabular-nums">${pct1(r.count, total)}%</div>
+            </div>
+          </div>`;
+        }).join('')}
+      </div>
+    </div>
+  </div>`;
+}
+
+function scDetailHTML() {
+  return `<div class="space-y-4 fade-in">
+    <div class="flex gap-2">
+      <div class="relative flex-1">
+        <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+        <input id="scSearch" type="search" class="input pl-9" placeholder="ค้นหาผู้ลงคะแนน / ผู้สมัคร" value="${esc(SC.search)}" autocomplete="off">
+      </div>
+      <button data-act="scExport" class="btn btn-primary shrink-0 py-2.5"><i data-lucide="download" class="w-4 h-4"></i>CSV</button>
+    </div>
+    <div class="card overflow-hidden">
+      <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
+        <h3 class="text-sm font-semibold">ตารางการลงคะแนน</h3><span id="scCount" class="text-xs text-slate-400 tabular-nums"></span>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead><tr class="text-[11px] text-slate-500 bg-slate-50/80">
+            <th class="text-left font-medium pl-4 pr-1 py-2.5 w-8">#</th>
+            <th class="text-left font-medium px-2 py-2.5 w-[4.5rem]">เวลา</th>
+            <th class="text-left font-medium px-2 py-2.5">ผู้ลงคะแนน</th>
+            <th class="text-left font-medium pl-2 pr-4 py-2.5">โหวตให้</th>
+          </tr></thead>
+          <tbody id="scTbody" class="divide-y divide-slate-100"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="card p-4" id="scPending"></div>
+  </div>`;
+}
+
+function updateScDetail() {
+  if (!$('#scTbody') || !SC.data) return;
+  const d = SC.data;
+  const q = normalizeName(SC.search);
+  const all = d.votes.map((v, i) => Object.assign({ n: i + 1 }, v));
+  const rows = all.slice().reverse().filter(v => !q || normalizeName(v.voterName).includes(q) || normalizeName(candLabel(v)).includes(q));
+  $('#scCount').textContent = q ? `${rows.length} จาก ${all.length} รายการ` : `${all.length} รายการ`;
+  $('#scTbody').innerHTML = rows.length ? rows.map(v => `<tr class="hover:bg-slate-50/70 align-top">
+      <td class="pl-4 pr-1 py-2.5 text-xs text-slate-400 tabular-nums">${v.n}</td>
+      <td class="px-2 py-2.5 text-xs text-slate-600 tabular-nums whitespace-nowrap">${esc(fmtClock(v.ts))}<div class="text-[10px] text-slate-400">${esc(fmtDay(v.ts))}</div></td>
+      <td class="px-2 py-2.5"><div class="font-medium leading-snug">${esc(v.voterName)}</div>${v.voterType === 'manual' ? '<span class="badge bg-amber-50 text-amber-700 border border-amber-200 mt-1">พิมพ์ชื่อเอง</span>' : ''}</td>
+      <td class="pl-2 pr-4 py-2.5">${candCellHTML(v)}</td>
+    </tr>`).join('')
+    : `<tr><td colspan="4" class="py-10 text-center text-sm text-slate-400">${all.length ? 'ไม่พบรายการที่ค้นหา' : 'ยังไม่มีการลงคะแนน'}</td></tr>`;
+  const st = stats(d);
+  $('#scPending').innerHTML = `
+    <div class="flex items-center justify-between mb-3"><h3 class="text-sm font-semibold">ผู้มีสิทธิ์ที่ยังไม่ลงคะแนน</h3><span class="text-xs text-slate-400 tabular-nums">${st.pending.length} / ${st.total} นาย</span></div>
+    ${st.pending.length ? `<div class="flex flex-wrap gap-1.5">${st.pending.map(v => `<span class="text-xs px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">${esc(v.name)}</span>`).join('')}</div>`
+      : `<div class="text-sm text-emerald-700 flex items-center gap-2"><i data-lucide="party-popper" class="w-4 h-4"></i>ลงคะแนนครบทุกคนแล้ว</div>`}`;
+  icons();
+}
+
+/* =====================================================================
+ *  Hidden admin (แตะโล่ 5 ครั้ง / Ctrl+Shift+A + PIN)
  * ===================================================================== */
 function openAdminPrompt() {
   if (A.open || $('#pinInput')) return;
@@ -924,10 +1210,10 @@ function openAdmin() {
 }
 function closeAdmin() {
   clearInterval(A.timer);
-  Object.values(charts).forEach(ch => { if (ch.canvas && ch.canvas.id === 'adminChart') { ch.destroy(); delete charts.adminChart; } });
+  if (charts.adminChart) { charts.adminChart.destroy(); delete charts.adminChart; }
   A.open = false; A.pin = null; A.data = null;
   $('#adminRoot').innerHTML = '';
-  document.body.style.overflow = '';
+  if (!SC.open) document.body.style.overflow = '';
   loadStatus();
 }
 async function refreshAdmin(silent) {
@@ -979,7 +1265,7 @@ function renderAdmin() {
 }
 
 function renderAdminTop() {
-  if (!A.data) return;
+  if (!A.data || !$('#adminTop')) return;
   const closed = !!A.data.config.votingClosed;
   const d = stats(A.data);
   const sync = $('#adminSync');
@@ -1042,7 +1328,7 @@ function updateAdminResults() {
   const ranked = rankResults(A.data.results);
   const total = A.data.totalVotes;
   const d = stats(A.data);
-  $('#adminTiles').innerHTML = tileHTML('คะแนนทั้งหมด', total) + tileHTML('ผู้มีสิทธิ์โหวตแล้ว', `${d.votedEligible}/${d.total}`) + tileHTML('พิมพ์ชื่อเอง', d.extra);
+  $('#adminTiles').innerHTML = tileHTML('คะแนนทั้งหมด', total) + tileHTML('ผู้มีสิทธิ์โหวตแล้ว', `${d.votedEligible}/${d.total}`) + tileHTML('นอกรายชื่อ', d.extra);
   $('#adminRankTable').innerHTML = `<table class="w-full text-sm">
     <thead><tr class="text-[11px] text-slate-500 bg-slate-50/80">
       <th class="text-left font-medium px-4 py-2.5 w-14">อันดับ</th><th class="text-left font-medium py-2.5">ผู้สมัคร</th>
@@ -1059,6 +1345,11 @@ function updateAdminResults() {
 function candLabel(v) {
   const c = CANDIDATES.find(x => x.id === v.candidateId);
   return c ? `หมายเลข ${c.no} · ${fullName(c)}` : v.candidateName;
+}
+function candCellHTML(v) {
+  const c = CANDIDATES.find(x => x.id === v.candidateId);
+  if (!c) return `<div class="text-slate-700 leading-snug">${esc(v.candidateName)}</div>`;
+  return `<div class="text-[11px] text-slate-400">หมายเลข ${c.no}</div><div class="text-slate-800 font-medium leading-snug">${esc(shortName(c))}</div>`;
 }
 function updateBallots() {
   if (!$('#ballotTable')) return;
@@ -1089,8 +1380,8 @@ function csvCell(v) {
   if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
   return '"' + s.replace(/"/g, '""') + '"';
 }
-function exportCsv() {
-  const votes = A.data.votes || [];
+function exportCsv(votes) {
+  votes = votes || (A.data && A.data.votes) || [];
   const lines = [['ลำดับ', 'วันที่-เวลา', 'ผู้ลงคะแนน', 'ประเภท', 'หมายเลขผู้สมัคร', 'โหวตให้'].map(csvCell).join(',')];
   votes.forEach((v, i) => {
     const c = CANDIDATES.find(x => x.id === v.candidateId);
@@ -1187,15 +1478,33 @@ function previewPhoto(id) {
 }
 
 Object.assign(ACTIONS, {
+  /* ---- ดูคะแนน ---- */
+  openScoresPrompt() { openScoresPrompt(); },
+  scClose() { closeScores(); },
+  scRefresh(el) { const s = el.querySelector('svg'); if (s) s.classList.add('spin'); refreshScores(false).finally(() => { const t = el.querySelector('svg'); if (t) t.classList.remove('spin'); }); },
+  scTab(el) { SC.tab = el.dataset.tab; renderScores(); },
+  scExport() { exportCsv(SC.data.votes); },
+  async scToggleShow(el) {
+    const next = !SC.data.config.showScores;
+    el.disabled = true;
+    try {
+      await scoresCall({ op: 'setShowScores', show: next });
+      renderScTop();
+      toast(next ? 'หน้าประกาศผลจะแสดงตัวเลขคะแนน' : 'หน้าประกาศผลจะแสดงเฉพาะอันดับ', 'success');
+      loadStatus(true);
+    } catch (err) { toast(err.message, 'error'); el.disabled = false; }
+  },
+
+  /* ---- หลังบ้าน ---- */
   adminClose() { closeAdmin(); },
-  adminRefresh(el) { el.querySelector('svg') && el.querySelector('svg').classList.add('spin'); refreshAdmin(false).finally(() => { const s = el.querySelector('svg'); if (s) s.classList.remove('spin'); }); },
+  adminRefresh(el) { const s = el.querySelector('svg'); if (s) s.classList.add('spin'); refreshAdmin(false).finally(() => { const t = el.querySelector('svg'); if (t) t.classList.remove('spin'); }); },
   adminTab(el) { A.tab = el.dataset.tab; renderAdmin(); $('#adminScroll').scrollTop = 0; },
   adminToggleVoting() {
     const closed = !!A.data.config.votingClosed;
     confirmModal({
       icon: closed ? 'lock-open' : 'lock', tone: closed ? 'emerald' : 'rose',
       title: closed ? 'เปิดการลงคะแนนอีกครั้ง?' : 'ปิดการลงคะแนน?',
-      text: closed ? 'หน้าประกาศผลจะถูกซ่อน และผู้มีสิทธิ์ที่ยังไม่ลงคะแนนจะลงคะแนนต่อได้' : 'จะไม่สามารถลงคะแนนเพิ่มได้ และหน้าหลักจะเปลี่ยนเป็นหน้าประกาศผลคะแนนรวม',
+      text: closed ? 'หน้าประกาศผลจะถูกซ่อน และผู้มีสิทธิ์ที่ยังไม่ลงคะแนนจะลงคะแนนต่อได้' : 'จะไม่สามารถลงคะแนนเพิ่มได้ และหน้าหลักจะเปลี่ยนเป็นหน้าประกาศผล',
       confirmLabel: closed ? 'เปิดโหวต' : 'ปิดโหวต', danger: !closed,
       onConfirm: async () => {
         await adminCall({ op: 'setConfig', votingClosed: !closed });
@@ -1224,7 +1533,7 @@ Object.assign(ACTIONS, {
     const url = $('#gasUrlInput').value.trim();
     if (!/^https:\/\//i.test(url)) { toast('URL ต้องขึ้นต้นด้วย https://', 'error'); return; }
     setBusy(el, true);
-    try { const st = await api({ action: 'status' }, url); toast(`เชื่อมต่อสำเร็จ · มีคะแนนแล้ว ${st.totalVotes} รายการ · ${st.votingClosed ? 'ปิดโหวต' : 'เปิดโหวต'}`, 'success'); }
+    try { const st = await api({ action: 'status' }, url); toast(`เชื่อมต่อสำเร็จ · ผู้มีสิทธิ์ ${(st.voters || []).length} นาย · มีคะแนนแล้ว ${st.totalVotes} รายการ`, 'success'); }
     catch (err) { toast(`เชื่อมต่อไม่สำเร็จ: ${err.message}`, 'error'); }
     finally { setBusy(el, false); }
   },
@@ -1291,9 +1600,15 @@ document.addEventListener('input', e => {
     renderFooter();
   }
   else if (t.id === 'ballotSearch') { A.search = t.value; updateBallots(); }
+  else if (t.id === 'scSearch') { SC.search = t.value; updateScDetail(); }
 });
 document.addEventListener('change', e => { if (e.target.dataset && e.target.dataset.photo) previewPhoto(e.target.dataset.photo); });
 document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    const modal = $('#modalRoot');
+    if (modal.innerHTML) { if (modal.dataset.dismissible === '1') closeModal(); }
+    else if (SC.open) closeScores();
+  }
   if (e.key === 'Enter' && e.target.id === 'manualName' && canProceed()) { e.preventDefault(); ACTIONS.next(); }
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.code === 'KeyA' || e.key === 'A' || e.key === 'a')) { e.preventDefault(); openAdminPrompt(); }
 });
