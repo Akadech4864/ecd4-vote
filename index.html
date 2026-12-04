@@ -100,11 +100,13 @@
 const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbx0flBZjpbBnLx5JnmJE2_9xqjQhyHO_KYE5DfZgJiyiA-EHnmTJJh449QEyqXG46y2/exec';
 
 const LS_KEYS = { url: 'ecd4_gas_url', votes: 'ecd4_local_votes', config: 'ecd4_local_config', log: 'ecd4_local_log',
-  device: 'ecd4_device_id', deviceVote: 'ecd4_device_vote' };
+  device: 'ecd4_device_id', deviceVote: 'ecd4_device_vote', voters: 'ecd4_local_voters', cands: 'ecd4_local_cands' };
 const POLL_VOTER_MS = 15000;
 const POLL_ADMIN_MS = 8000;
 
-/* ---------------- ผู้สมัคร (รอง ผกก.(สอบสวน) กก.4 บก.ปอศ.) — ต้องตรงกับ Code.gs ---------------- */
+/* ---------------- ผู้สมัคร (รอง ผกก.(สอบสวน) กก.4 บก.ปอศ.) ----------------
+ * รายการนี้เป็นค่าเริ่มต้น/โหมดทดสอบ — เมื่อเชื่อม Google Sheets จะถูกแทนที่ด้วยชีต "Candidates" (แก้ได้ที่หลังบ้าน แท็บรายชื่อ)
+ */
 const CANDIDATES = [
   { id: 'c01', no: 1,  rank: 'พ.ต.ท.',     first: 'เริงชัย',     last: 'ชุดพิมาย',     driveId: '', initials: 'รช' },
   { id: 'c03', no: 3,  rank: 'พ.ต.ท.',     first: 'อดิศักดิ์',   last: 'เหล่าดี',      driveId: '1t5vCj0SCPVanrKxZmSlzQZQqitxjl6by' },
@@ -116,6 +118,14 @@ const CANDIDATES = [
   { id: 'c09', no: 9,  rank: 'พ.ต.ท.หญิง', first: 'ปวรี',        last: 'เขื่อนเพ็ชร',   driveId: '', initials: 'ปร' },
   { id: 'c10', no: 10, rank: 'พ.ต.ท.',     first: 'นภัส',        last: 'หลักคำ',       driveId: '1q3aSNiCsoPGmuJjKoK2nAYz1jQihtRlE' }
 ];
+const DEFAULT_CANDIDATES = CANDIDATES.map(c => ({ id: c.id, no: c.no, rank: c.rank, first: c.first, last: c.last, photo: c.driveId || '' }));
+/** ผู้สมัครที่เซิร์ฟเวอร์ส่งมา → แทนที่รายการในหน้าเว็บ (คงอาร์เรย์เดิมไว้ ทุกจุดที่อ้าง CANDIDATES จึงเห็นค่าใหม่) */
+function applyCandidates(list) {
+  if (!Array.isArray(list)) return;
+  CANDIDATES.splice(0, CANDIDATES.length, ...list.map(c => ({
+    id: String(c.id), no: Number(c.no) || 0, rank: String(c.rank || ''), first: String(c.first || ''), last: String(c.last || ''), driveId: String(c.photo || '')
+  })));
+}
 
 /* ---------------- ผู้มีสิทธิ์ลงคะแนน — ใช้เฉพาะโหมดทดสอบ ----------------
  * โหมดเชื่อมต่อ Google Sheets จะอ่านรายชื่อจากชีต "Voters" แทน (แก้ไขในชีตได้ทันที)
@@ -227,7 +237,7 @@ function isRemote() { return !!gasUrl(); }
 
 async function api(payload, urlOverride) {
   const url = urlOverride != null ? urlOverride : gasUrl();
-  if (!url) return localHandle(payload);
+  if (!url) { const r = await localHandle(payload); if (r) applyCandidates(r.candidates); return r; }
   let res;
   try {
     // ส่งเป็น text/plain (simple request) เพื่อเลี่ยง CORS preflight ของ Apps Script
@@ -239,6 +249,7 @@ async function api(payload, urlOverride) {
   let data;
   try { data = JSON.parse(text); } catch (e) { throw new Error('เซิร์ฟเวอร์ตอบกลับไม่ถูกต้อง (ตรวจสอบการ Deploy Web App และสิทธิ์ "Anyone")'); }
   if (!data.ok) { const err = new Error(data.error || 'เกิดข้อผิดพลาด'); err.code = data.code; err.usedBy = data.usedBy; throw err; }
+  if (urlOverride == null) applyCandidates(data.candidates);
   return data;
 }
 
@@ -304,8 +315,16 @@ function localAlert(type, detail) {
   log.unshift({ ts: new Date().toISOString(), type, detail });
   lsSet(LS_KEYS.log, log.slice(0, 50));
 }
-function localVoters() { return VOTER_GROUPS.flatMap(g => g.names.map(name => ({ name, key: voterKey(name), group: g.title }))); }
-function tally(votes) { return CANDIDATES.map(c => ({ id: c.id, count: votes.filter(v => v.candidateId === c.id).length })); }
+/* รายชื่อในโหมดทดสอบ: เริ่มจาก VOTER_GROUPS / DEFAULT_CANDIDATES แล้วเก็บการแก้ไขไว้ใน localStorage */
+function localVoterRows() { return lsGet(LS_KEYS.voters, null) || VOTER_GROUPS.flatMap(g => g.names.map(name => ({ group: g.title, name }))); }
+function localVoters() {
+  const seen = new Set();
+  return localVoterRows().map(r => ({ name: collapseName(r.name), key: voterKey(r.name), group: r.group || 'อื่นๆ' }))
+    .filter(v => v.key && !seen.has(v.key) && seen.add(v.key));
+}
+function localCands() { return (lsGet(LS_KEYS.cands, null) || DEFAULT_CANDIDATES).slice().sort((a, b) => a.no - b.no); }
+const localCand = id => localCands().find(c => c.id === id);
+function tally(votes) { return localCands().map(c => ({ id: c.id, count: votes.filter(v => v.candidateId === c.id).length })); }
 function rankOut(votes, withCounts) {
   const rows = tally(votes);
   rows.sort((a, b) => b.count - a.count);
@@ -315,7 +334,7 @@ function rankOut(votes, withCounts) {
 }
 function sanitizePhotos(obj) {
   const out = {};
-  CANDIDATES.forEach(c => {
+  localCands().forEach(c => {
     const v = obj && obj[c.id];
     if (typeof v === 'string' && v.trim() && v.length <= 500) out[c.id] = v.trim();
   });
@@ -324,7 +343,7 @@ function sanitizePhotos(obj) {
 function localStatus() {
   const cfg = localCfg(), votes = lsGet(LS_KEYS.votes, []);
   const out = { ok: true, votingClosed: !!cfg.votingClosed, allowSelfVote: !!cfg.allowSelfVote, showScores: !!cfg.showScores,
-    oneVotePerDevice: cfg.oneVotePerDevice !== false, photos: cfg.photos || {}, voters: localVoters(), votedKeys: votes.map(v => v.voterKey).sort(), totalVotes: votes.length,
+    oneVotePerDevice: cfg.oneVotePerDevice !== false, photos: cfg.photos || {}, candidates: localCands(), voters: localVoters(), votedKeys: votes.map(v => v.voterKey).sort(), totalVotes: votes.length,
     serverTime: new Date().toISOString() };
   if (cfg.votingClosed) out.results = rankOut(votes, !!cfg.showScores);
   return out;
@@ -332,7 +351,7 @@ function localStatus() {
 function localAdminData() {
   const cfg = localCfg(), votes = lsGet(LS_KEYS.votes, []);
   return { ok: true, config: { votingClosed: !!cfg.votingClosed, allowSelfVote: !!cfg.allowSelfVote, showScores: !!cfg.showScores, oneVotePerDevice: cfg.oneVotePerDevice !== false, photos: cfg.photos || {} },
-    voters: localVoters(), votes, alerts: lsGet(LS_KEYS.log, []), results: tally(votes), votedKeys: votes.map(v => v.voterKey), totalVotes: votes.length, serverTime: new Date().toISOString() };
+    candidates: localCands(), voters: localVoters(), votes, alerts: lsGet(LS_KEYS.log, []), results: tally(votes), votedKeys: votes.map(v => v.voterKey), totalVotes: votes.length, serverTime: new Date().toISOString() };
 }
 async function localHandle(p) {
   await new Promise(r => setTimeout(r, 180));
@@ -346,7 +365,7 @@ async function localHandle(p) {
   if (p.action === 'vote') {
     const name = collapseName(p.voterName);
     if (name.length < 4 || name.length > 120) fail('INVALID_NAME');
-    const cand = CANDIDATES.find(c => c.id === p.candidateId);
+    const cand = localCand(p.candidateId);
     if (!cand) fail('INVALID_CANDIDATE');
     const cfg = localCfg();
     if (cfg.votingClosed) fail('CLOSED');
@@ -392,6 +411,8 @@ async function localHandle(p) {
       lsSet(LS_KEYS.config, cfg);
     } else if (VOTE_EDIT_OPS.includes(p.op)) {
       localVoteEdit(p, cfg);
+    } else if (PEOPLE_OPS.includes(p.op)) {
+      localPeopleOp(p, cfg);
     } else if (p.op !== 'data' && p.op !== 'login') fail('BAD_OP');
     return localAdminData();
   }
@@ -406,12 +427,82 @@ function localVoteEdit(p, cfg) {
   if (i < 0) fail('NOT_FOUND');
   if (p.op === 'deleteVote') votes.splice(i, 1);
   else {
-    const cand = CANDIDATES.find(c => c.id === p.candidateId);
+    const cand = localCand(p.candidateId);
     if (!cand) fail('INVALID_CANDIDATE');
     if (!cfg.allowSelfVote && votes[i].voterKey === candKey(cand)) fail('SELF_VOTE');
     Object.assign(votes[i], { candidateId: cand.id, candidateName: fullName(cand) });
   }
   lsSet(LS_KEYS.votes, votes);
+}
+/* เพิ่ม / แก้ไข / ลบ รายชื่อ — ต้องตรงกับ peopleOp_ ใน Code.gs */
+const PEOPLE_OPS = ['addVoter', 'updateVoter', 'deleteVoter', 'addCandidate', 'updateCandidate', 'deleteCandidate'];
+function errWith(code, msg) { const e = new Error(msg); e.code = code; throw e; }
+function cleanPhoto(v) {
+  v = String(v == null ? '' : v).trim();
+  if (!v || v.length > 500) return '';
+  return (/^https:\/\//i.test(v) || /^[\w-]{20,}$/.test(v) || /^photos\/[\w.-]+\.(?:jpe?g|png|webp)$/i.test(v)) ? v : '';
+}
+function localPeopleOp(p, cfg) {
+  const votes = lsGet(LS_KEYS.votes, []);
+  if (p.op.endsWith('Voter')) {
+    const rows = localVoterRows();
+    const idx = k => rows.findIndex(r => voterKey(r.name) === k);
+    if (p.op === 'deleteVoter') {
+      const i = idx(String(p.key || ''));
+      if (i < 0) fail('NOT_FOUND');
+      rows.splice(i, 1);
+    } else {
+      const name = collapseName(p.name), group = collapseName(p.group).slice(0, 120) || 'อื่นๆ';
+      if (name.length < 4 || name.length > 120) errWith('INVALID_NAME', 'กรุณาระบุชื่อพร้อมยศ อย่างน้อย 4 ตัวอักษร');
+      const key = voterKey(name);
+      if (p.op === 'addVoter') {
+        if (idx(key) >= 0) errWith('DUPLICATE', 'มีชื่อนี้ในรายชื่อแล้ว');
+        rows.push({ group, name });
+      } else {
+        const oldKey = String(p.key || ''), i = idx(oldKey);
+        if (i < 0) fail('NOT_FOUND');
+        if (key !== oldKey && idx(key) >= 0) errWith('DUPLICATE', 'มีชื่อนี้ในรายชื่อแล้ว');
+        if (key !== oldKey && votes.some(v => v.voterKey === oldKey) && votes.some(v => v.voterKey === key)) errWith('DUPLICATE', 'ทั้งชื่อเดิมและชื่อใหม่มีคะแนนอยู่แล้ว — ลบคะแนนใดคะแนนหนึ่งก่อน');
+        rows[i] = { group, name };
+        votes.forEach(v => { if (v.voterKey === oldKey) Object.assign(v, { voterName: name, voterKey: key }); });
+        lsSet(LS_KEYS.votes, votes);
+      }
+    }
+    lsSet(LS_KEYS.voters, rows);
+    return;
+  }
+  const list = localCands();
+  if (p.op === 'deleteCandidate') {
+    const id = String(p.id || '');
+    if (!list.some(c => c.id === id)) fail('NOT_FOUND');
+    const n = votes.filter(v => v.candidateId === id).length;
+    if (n) errWith('HAS_VOTES', `ผู้สมัครนี้มีคะแนน ${n} คะแนน — ย้ายหรือลบคะแนนเหล่านั้นก่อน (แท็บใครโหวตใคร)`);
+    lsSet(LS_KEYS.cands, list.filter(c => c.id !== id));
+    return;
+  }
+  const rank = collapseName(p.rank).slice(0, 30), first = collapseName(p.first).slice(0, 60), last = collapseName(p.last).slice(0, 60);
+  if (!first || !last) errWith('INVALID_NAME', 'กรุณาระบุชื่อและนามสกุลผู้สมัคร');
+  const no = parseInt(p.no, 10);
+  if (!(no >= 1 && no <= 999)) errWith('INVALID_NO', 'หมายเลขผู้สมัครต้องเป็นตัวเลข 1–999');
+  const photo = cleanPhoto(p.photo);
+  if (String(p.photo || '').trim() && !photo) errWith('INVALID_PHOTO', 'รูปแบบลิงก์รูปไม่ถูกต้อง: ใช้ลิงก์ Google Drive, Drive ID หรือ URL https');
+  const key = voterKey(`${rank} ${first} ${last}`);
+  const others = list.filter(c => c.id !== p.id);
+  if (others.some(c => c.no === no)) errWith('DUP_NO', `หมายเลข ${no} มีผู้สมัครแล้ว`);
+  if (others.some(c => candKey(c) === key)) errWith('DUPLICATE', 'มีผู้สมัครชื่อนี้แล้ว');
+  const rec = { no, rank, first, last, photo };
+  if (p.op === 'addCandidate') {
+    const max = list.reduce((m, c) => { const x = /^c(\d+)$/.exec(c.id); return x ? Math.max(m, +x[1]) : m; }, 0);
+    list.push(Object.assign({ id: 'c' + String(max + 1).padStart(2, '0') }, rec));
+  } else {
+    const c = list.find(x => x.id === p.id);
+    if (!c) fail('NOT_FOUND');
+    Object.assign(c, rec);
+    if (cfg.photos && cfg.photos[c.id] != null) { delete cfg.photos[c.id]; lsSet(LS_KEYS.config, cfg); }
+    votes.forEach(v => { if (v.candidateId === c.id) v.candidateName = fullName(c); });
+    lsSet(LS_KEYS.votes, votes);
+  }
+  lsSet(LS_KEYS.cands, list);
 }
 
 /* =====================================================================
@@ -1364,7 +1455,7 @@ function openAdminPrompt() {
 }
 
 function openAdmin() {
-  A.open = true; A.tab = 'results'; A.search = '';
+  A.open = true; A.tab = 'results'; A.search = ''; A.peopleSearch = '';
   document.body.style.overflow = 'hidden';
   renderAdmin();
   clearInterval(A.timer);
@@ -1387,6 +1478,7 @@ async function refreshAdmin(silent) {
     renderAdminTop();
     if (A.tab === 'results') updateAdminResults();
     else if (A.tab === 'ballots') updateBallots();
+    else if (A.tab === 'people') updatePeople();
     if (!silent) toast('อัปเดตข้อมูลล่าสุดแล้ว', 'success');
   } catch (err) {
     if (err.code === 'BAD_PIN' || err.code === 'LOCKED') { toast('รหัส PIN ถูกเปลี่ยน กรุณาเข้าสู่ระบบใหม่', 'error'); closeAdmin(); }
@@ -1400,7 +1492,7 @@ async function adminCall(payload) {
 }
 
 function renderAdmin() {
-  const tabs = [['results', 'chart-no-axes-column', 'ผลคะแนน'], ['ballots', 'list-checks', 'ใครโหวตใคร'], ['settings', 'settings-2', 'ตั้งค่า/รูปภาพ']];
+  const tabs = [['results', 'chart-no-axes-column', 'ผลคะแนน'], ['ballots', 'list-checks', 'ใครโหวตใคร'], ['people', 'users-round', 'รายชื่อ'], ['settings', 'settings-2', 'ตั้งค่า']];
   $('#adminRoot').innerHTML = `
   <div class="fixed inset-0 z-40 bg-slate-50 overflow-y-auto fade-in" id="adminScroll">
     <header class="sticky top-0 z-10 bg-navy text-white">
@@ -1413,10 +1505,10 @@ function renderAdmin() {
     </header>
     <div class="max-w-3xl mx-auto px-4 py-4 pb-16 space-y-4">
       <div id="adminTop"></div>
-      <div class="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-slate-200/70" role="tablist">
+      <div class="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-slate-200/70" role="tablist">
         ${tabs.map(([k, ic, label]) => `<button role="tab" aria-selected="${A.tab === k}" data-act="adminTab" data-tab="${k}"
-          class="flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-[13px] font-medium transition ${A.tab === k ? 'bg-white text-navy shadow-sm' : 'text-slate-500 hover:text-slate-700'}">
-          <i data-lucide="${ic}" class="w-4 h-4 shrink-0"></i><span class="truncate">${label}</span></button>`).join('')}
+          class="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 py-2 sm:py-2.5 px-1 rounded-xl text-[12px] sm:text-[13px] font-medium transition min-w-0 ${A.tab === k ? 'bg-white text-navy shadow-sm' : 'text-slate-500 hover:text-slate-700'}">
+          <i data-lucide="${ic}" class="w-4 h-4 shrink-0"></i><span class="truncate max-w-full">${label}</span></button>`).join('')}
       </div>
       <div id="adminBody"></div>
     </div>
@@ -1480,10 +1572,203 @@ function renderAdminBody() {
       <div class="card p-4"><div id="adminPending"></div></div>
     </div>`;
     updateBallots();
+  } else if (A.tab === 'people') {
+    body.innerHTML = peopleHTML();
+    updatePeople();
   } else {
     body.innerHTML = settingsHTML();
   }
   icons();
+}
+
+/* ---------------- แท็บรายชื่อ: เพิ่ม / แก้ไข / ลบ ผู้สมัครและผู้มีสิทธิ์โหวต ---------------- */
+const RANK_OPTIONS = ['พ.ต.อ.', 'พ.ต.ท.', 'พ.ต.ท.หญิง', 'พ.ต.ต.', 'พ.ต.ต.หญิง', 'ว่าที่ พ.ต.ท.', 'ว่าที่ พ.ต.ต.', 'ร.ต.อ.', 'ร.ต.อ.หญิง', 'ร.ต.ท.', 'ร.ต.ต.'];
+
+function peopleHTML() {
+  const addBtn = (act, label) => `<button data-act="${act}" class="btn btn-primary px-3 py-2 text-[13px] shrink-0"><i data-lucide="plus" class="w-4 h-4"></i>${label}</button>`;
+  return `<div class="space-y-4 fade-in">
+    <div class="card p-4">
+      <div class="flex items-center gap-3 mb-2">
+        <div class="w-9 h-9 rounded-xl bg-slate-100 text-slate-600 grid place-items-center shrink-0"><i data-lucide="award" class="w-4 h-4"></i></div>
+        <div class="flex-1 min-w-0"><h3 class="text-sm font-semibold">ผู้สมัคร (ผู้ถูกโหวต)</h3><div id="candCount" class="text-xs text-slate-500"></div></div>
+        ${addBtn('candAdd', 'เพิ่มผู้สมัคร')}
+      </div>
+      <div id="peopleCands" class="divide-y divide-slate-100"></div>
+    </div>
+    <div class="card p-4">
+      <div class="flex items-center gap-3 mb-3">
+        <div class="w-9 h-9 rounded-xl bg-slate-100 text-slate-600 grid place-items-center shrink-0"><i data-lucide="users-round" class="w-4 h-4"></i></div>
+        <div class="flex-1 min-w-0"><h3 class="text-sm font-semibold">ผู้มีสิทธิ์โหวต</h3><div id="voterCount" class="text-xs text-slate-500"></div></div>
+        ${addBtn('voterAdd', 'เพิ่มรายชื่อ')}
+      </div>
+      <div class="relative mb-1">
+        <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+        <input id="peopleSearch" type="search" class="input pl-9" placeholder="ค้นหาชื่อ" value="${esc(A.peopleSearch || '')}" autocomplete="off">
+      </div>
+      <div id="peopleVoters"></div>
+    </div>
+    <p class="text-xs text-slate-500 leading-relaxed px-1">แตะรายชื่อเพื่อแก้ไขหรือลบ · ทุกการเปลี่ยนแปลงบันทึกในชีต <b>Log</b> · แก้ในชีต <b>Voters</b> / <b>Candidates</b> โดยตรงก็ได้</p>
+  </div>`;
+}
+
+function updatePeople() {
+  if (!$('#peopleCands') || !A.data) return;
+  const d = A.data, photos = d.config.photos || {};
+  const counts = {};
+  (d.results || []).forEach(r => { counts[r.id] = r.count; });
+  $('#candCount').textContent = `${CANDIDATES.length} คน`;
+  $('#peopleCands').innerHTML = CANDIDATES.length ? CANDIDATES.map(c => `
+    <button data-act="candEdit" data-id="${esc(c.id)}" class="w-full flex items-center gap-3 py-2.5 text-left hover:bg-slate-50 rounded-xl px-1 -mx-1">
+      <div class="w-11 h-11 rounded-full overflow-hidden shrink-0 ring-photo">${photoHTML(c, photos, 'w-full h-full rounded-full', 'text-xs')}</div>
+      <div class="flex-1 min-w-0">
+        <div class="text-[11px] text-slate-400">หมายเลข ${c.no}</div>
+        <div class="text-sm font-medium truncate">${esc(fullName(c))}</div>
+      </div>
+      <span class="text-xs text-slate-500 tabular-nums shrink-0">${counts[c.id] || 0} คะแนน</span>
+      <i data-lucide="chevron-right" class="w-4 h-4 text-slate-300 shrink-0"></i>
+    </button>`).join('') : '<p class="text-sm text-slate-500 py-3 text-center">ยังไม่มีผู้สมัคร — กด "เพิ่มผู้สมัคร"</p>';
+
+  const voted = new Set(d.votedKeys || []);
+  const list = roster(d);
+  const q = normalizeName(A.peopleSearch || '');
+  const shown = q ? list.filter(v => normalizeName(v.name).includes(q) || normalizeName(v.group).includes(q)) : list;
+  $('#voterCount').textContent = `${list.length} นาย · โหวตแล้ว ${list.filter(v => voted.has(v.key)).length}`;
+  $('#peopleVoters').innerHTML = groupsOf(shown).map(g => {
+    const rows = shown.filter(v => v.group === g);
+    return `<div class="mt-3">
+      <div class="flex items-center justify-between text-[11px] font-medium text-slate-500 px-1 mb-1"><span class="truncate">${esc(g)}</span><span class="tabular-nums shrink-0">${rows.length}</span></div>
+      <div class="divide-y divide-slate-100">${rows.map(v => `
+        <button data-act="voterEdit" data-key="${esc(v.key)}" class="w-full flex items-center gap-2 py-2.5 text-left hover:bg-slate-50 rounded-xl px-1">
+          <span class="flex-1 min-w-0 text-sm truncate">${esc(v.name)}</span>
+          ${voted.has(v.key) ? '<span class="badge bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0"><i data-lucide="check" class="w-3 h-3"></i>โหวตแล้ว</span>' : ''}
+          <i data-lucide="pencil" class="w-3.5 h-3.5 text-slate-300 shrink-0"></i>
+        </button>`).join('')}</div>
+    </div>`;
+  }).join('') || `<p class="text-sm text-slate-500 py-4 text-center">${q ? 'ไม่พบชื่อที่ค้นหา' : 'ยังไม่มีรายชื่อ'}</p>`;
+  icons();
+}
+
+function afterPeopleChange(msg) {
+  closeModal();
+  renderAdminTop();
+  updatePeople();
+  loadStatus(true);
+  toast(msg, 'success');
+}
+
+/** หน้าต่างเพิ่ม/แก้ไขผู้สมัคร (id ว่าง = เพิ่มใหม่) */
+function openCandidateEditor(id) {
+  const c = id ? CANDIDATES.find(x => x.id === id) : null;
+  if (id && !c) { toast(MSG.NOT_FOUND, 'error'); return; }
+  const photos = A.data.config.photos || {};
+  const nextNo = CANDIDATES.reduce((m, x) => Math.max(m, x.no), 0) + 1;
+  const curPhoto = c ? ((photos[c.id] != null && String(photos[c.id]).trim()) || c.driveId || '') : '';
+  const votes = c ? (A.data.votes || []).filter(v => v.candidateId === c.id).length : 0;
+  const field = (label, inner) => `<label class="block"><span class="text-xs font-medium text-slate-500">${label}</span>${inner}</label>`;
+  showModal({
+    html: `
+      <div class="text-center">
+        <div id="candPv" class="mx-auto w-20 h-20 rounded-full overflow-hidden ring-photo">${photoHTML(c || { id: '_new', rank: '', first: '?', last: '', driveId: '' }, c ? photos : {}, 'w-full h-full rounded-full', 'text-lg')}</div>
+        <h3 class="mt-2 text-lg font-semibold tracking-tight">${c ? 'แก้ไขผู้สมัคร' : 'เพิ่มผู้สมัคร'}</h3>
+        ${c ? `<p class="text-xs text-slate-500">มีคะแนน ${votes} คะแนน</p>` : ''}
+      </div>
+      <div class="mt-4 grid grid-cols-[5.5rem_1fr] gap-2">
+        ${field('หมายเลข', `<input id="cNo" type="number" inputmode="numeric" min="1" max="999" class="input mt-1 text-center" value="${c ? c.no : nextNo}">`)}
+        ${field('ยศ', `<input id="cRank" class="input mt-1" list="rankList" value="${esc(c ? c.rank : 'พ.ต.ท.')}" autocomplete="off">`)}
+      </div>
+      <datalist id="rankList">${RANK_OPTIONS.map(r => `<option value="${esc(r)}">`).join('')}</datalist>
+      <div class="mt-2 grid grid-cols-2 gap-2">
+        ${field('ชื่อ', `<input id="cFirst" class="input mt-1" value="${esc(c ? c.first : '')}" autocomplete="off">`)}
+        ${field('นามสกุล', `<input id="cLast" class="input mt-1" value="${esc(c ? c.last : '')}" autocomplete="off">`)}
+      </div>
+      <div class="mt-2">${field('รูป (ลิงก์ Google Drive แบบ "ทุกคนที่มีลิงก์", Drive ID หรือ URL https)', `<input id="cPhoto" class="input mt-1 font-mono text-[13px]" value="${esc(curPhoto)}" placeholder="เว้นว่าง = แสดงตัวย่อชื่อ" autocomplete="off" spellcheck="false">`)}</div>
+      <p id="candErr" class="text-sm text-rose-600 text-center mt-3 min-h-[1.25rem]"></p>
+      <div class="grid ${c ? 'grid-cols-[auto_1fr_1fr]' : 'grid-cols-2'} gap-2 mt-1">
+        ${c ? '<button type="button" data-m="del" class="btn bg-white text-rose-600 border border-rose-200 hover:bg-rose-50 px-3.5" aria-label="ลบผู้สมัคร"><i data-lucide="trash-2" class="w-4 h-4"></i></button>' : ''}
+        <button type="button" data-m="cancel" class="btn btn-secondary">ยกเลิก</button>
+        <button type="button" data-m="save" class="btn btn-primary">${c ? 'บันทึก' : 'เพิ่ม'}</button>
+      </div>`,
+    onMount(root) {
+      const val = sel => $(sel, root).value.trim();
+      const preview = () => {
+        const tmp = { id: '_pv', rank: val('#cRank'), first: val('#cFirst') || '?', last: val('#cLast'), driveId: val('#cPhoto') };
+        $('#candPv', root).innerHTML = photoHTML(tmp, {}, 'w-full h-full rounded-full', 'text-lg');
+      };
+      $('#cPhoto', root).addEventListener('change', preview);
+      $('#cFirst', root).addEventListener('change', preview);
+      $('#cLast', root).addEventListener('change', preview);
+      $('[data-m=cancel]', root).onclick = closeModal;
+      const save = $('[data-m=save]', root);
+      save.onclick = async () => {
+        const p = { no: val('#cNo'), rank: val('#cRank'), first: val('#cFirst'), last: val('#cLast'), photo: val('#cPhoto') };
+        if (!p.first || !p.last) { $('#candErr').textContent = 'กรุณาระบุชื่อและนามสกุล'; return; }
+        if (p.photo && !extractDriveId(p.photo) && !/^https:\/\//i.test(p.photo) && !/^photos\//i.test(p.photo)) { $('#candErr').textContent = 'รูปแบบลิงก์รูปไม่ถูกต้อง'; return; }
+        setBusy(save, true);
+        try {
+          await adminCall(Object.assign({ op: c ? 'updateCandidate' : 'addCandidate', id: c ? c.id : undefined }, p));
+          afterPeopleChange(c ? 'บันทึกผู้สมัครแล้ว' : `เพิ่มผู้สมัคร ${p.first} ${p.last} แล้ว`);
+        } catch (err) { $('#candErr').textContent = err.message; setBusy(save, false); }
+      };
+      if (c) $('[data-m=del]', root).onclick = () => {
+        if (votes) { $('#candErr').textContent = `มีคะแนน ${votes} คะแนน — ย้ายหรือลบคะแนนในแท็บ "ใครโหวตใคร" ก่อน`; return; }
+        confirmModal({
+          icon: 'trash-2', tone: 'rose', danger: true,
+          title: 'ลบผู้สมัครนี้?', text: `${c.no}. ${fullName(c)} จะหายจากหน้าโหวตทันที`, confirmLabel: 'ลบ',
+          onConfirm: async () => { await adminCall({ op: 'deleteCandidate', id: c.id }); afterPeopleChange('ลบผู้สมัครแล้ว'); return true; }
+        });
+      };
+    }
+  });
+}
+
+/** หน้าต่างเพิ่ม/แก้ไขผู้มีสิทธิ์โหวต (key ว่าง = เพิ่มใหม่) */
+function openVoterEditor(key) {
+  const list = roster(A.data);
+  const v = key ? list.find(x => x.key === key) : null;
+  if (key && !v) { toast(MSG.NOT_FOUND, 'error'); return; }
+  const groups = groupsOf(list);
+  const hasVoted = !!(v && (A.data.votedKeys || []).includes(v.key));
+  showModal({
+    html: `
+      <div class="text-center">
+        <div class="mx-auto mb-2 w-12 h-12 rounded-full grid place-items-center bg-slate-100 text-slate-700"><i data-lucide="${v ? 'user-round-pen' : 'user-round-plus'}" class="w-5 h-5"></i></div>
+        <h3 class="text-lg font-semibold tracking-tight">${v ? 'แก้ไขผู้มีสิทธิ์โหวต' : 'เพิ่มผู้มีสิทธิ์โหวต'}</h3>
+        ${hasVoted ? '<p class="text-xs text-emerald-700 mt-0.5">โหวตแล้ว · ถ้าแก้ชื่อ คะแนนจะย้ายตามชื่อใหม่</p>' : ''}
+      </div>
+      <label class="block mt-4"><span class="text-xs font-medium text-slate-500">ยศ ชื่อ นามสกุล</span>
+        <input id="vName" class="input mt-1" value="${esc(v ? v.name : '')}" placeholder="เช่น ร.ต.อ. สมชาย ใจดี" autocomplete="off"></label>
+      <label class="block mt-2"><span class="text-xs font-medium text-slate-500">ตำแหน่ง / กลุ่ม (เลือกหรือพิมพ์ใหม่)</span>
+        <input id="vGroup" class="input mt-1" list="groupList" value="${esc(v ? v.group : (A.lastGroup || groups[0] || ''))}" autocomplete="off"></label>
+      <datalist id="groupList">${groups.map(g => `<option value="${esc(g)}">`).join('')}</datalist>
+      <p id="voterErr" class="text-sm text-rose-600 text-center mt-3 min-h-[1.25rem]"></p>
+      <div class="grid ${v ? 'grid-cols-[auto_1fr_1fr]' : 'grid-cols-2'} gap-2 mt-1">
+        ${v ? '<button type="button" data-m="del" class="btn bg-white text-rose-600 border border-rose-200 hover:bg-rose-50 px-3.5" aria-label="ลบรายชื่อ"><i data-lucide="trash-2" class="w-4 h-4"></i></button>' : ''}
+        <button type="button" data-m="cancel" class="btn btn-secondary">ยกเลิก</button>
+        <button type="button" data-m="save" class="btn btn-primary">${v ? 'บันทึก' : 'เพิ่ม'}</button>
+      </div>`,
+    onMount(root) {
+      $('[data-m=cancel]', root).onclick = closeModal;
+      if (!v) setTimeout(() => $('#vName', root).focus(), 60);
+      const save = $('[data-m=save]', root);
+      save.onclick = async () => {
+        const name = collapseName($('#vName', root).value), group = collapseName($('#vGroup', root).value);
+        if (name.length < 4) { $('#voterErr').textContent = 'กรุณาระบุชื่อพร้อมยศ อย่างน้อย 4 ตัวอักษร'; return; }
+        setBusy(save, true);
+        try {
+          await adminCall(v ? { op: 'updateVoter', key: v.key, name, group } : { op: 'addVoter', name, group });
+          A.lastGroup = group;
+          afterPeopleChange(v ? 'บันทึกรายชื่อแล้ว' : `เพิ่ม ${name} แล้ว`);
+        } catch (err) { $('#voterErr').textContent = err.message; setBusy(save, false); }
+      };
+      if (v) $('[data-m=del]', root).onclick = () => confirmModal({
+        icon: 'user-round-x', tone: 'rose', danger: true,
+        title: 'ลบรายชื่อนี้?',
+        text: `${v.name}${hasVoted ? ' — โหวตไปแล้ว คะแนนจะยังอยู่ (ลบคะแนนได้ในแท็บ "ใครโหวตใคร")' : ' จะเลือกชื่อนี้โหวตไม่ได้อีก'}`,
+        confirmLabel: 'ลบ',
+        onConfirm: async () => { await adminCall({ op: 'deleteVoter', key: v.key }); afterPeopleChange('ลบรายชื่อแล้ว'); return true; }
+      });
+    }
+  });
 }
 
 function updateAdminResults() {
@@ -1590,7 +1875,7 @@ const voteCtx = {
   data: ctx => ctx === 'admin' ? A.data : SC.data,
   call: (ctx, p) => ctx === 'admin' ? adminCall(p) : scoresCall(p),
   refresh(ctx) {
-    if (ctx === 'admin') { renderAdminTop(); if (A.tab === 'ballots') updateBallots(); else if (A.tab === 'results') updateAdminResults(); }
+    if (ctx === 'admin') { renderAdminTop(); if (A.tab === 'ballots') updateBallots(); else if (A.tab === 'results') updateAdminResults(); else if (A.tab === 'people') updatePeople(); }
     else { renderScTop(); if (SC.tab === 'rank') renderScBody(); else updateScDetail(); }
     loadStatus(true);
   }
@@ -1751,23 +2036,8 @@ function settingsHTML() {
     </div>
 
     <div class="card p-4">
-      ${sectionHead('image', 'รูปภาพผู้สมัคร', 'วางลิงก์ Google Drive (แชร์แบบ "ทุกคนที่มีลิงก์"), Drive ID หรือ URL รูปภาพ https — เว้นว่างเพื่อใช้ค่าเริ่มต้น')}
-      <div class="divide-y divide-slate-100">
-        ${CANDIDATES.map(c => {
-          const ov = (cfg.photos || {})[c.id] || '';
-          return `<div class="flex items-center gap-3 py-3">
-            <div id="pv-${c.id}" class="w-12 h-12 rounded-full overflow-hidden shrink-0 ring-photo">${photoHTML(c, cfg.photos, 'w-full h-full rounded-full', 'text-xs')}</div>
-            <div class="flex-1 min-w-0">
-              <div class="text-[13px] font-medium truncate">${c.no}. ${esc(fullName(c))}</div>
-              <div class="flex gap-1.5 mt-1">
-                <input data-photo="${c.id}" class="input py-2 text-[13px] font-mono" value="${esc(ov)}" placeholder="${esc(c.driveId ? 'ค่าเริ่มต้น: ' + c.driveId : 'ยังไม่มีรูป — วางลิงก์ Drive')}" autocomplete="off" spellcheck="false">
-                <button data-act="adminResetPhoto" data-id="${c.id}" class="btn btn-secondary px-2.5 py-2" aria-label="คืนค่าเริ่มต้น"><i data-lucide="undo-2" class="w-4 h-4"></i></button>
-              </div>
-            </div>
-          </div>`;
-        }).join('')}
-      </div>
-      <button data-act="adminSavePhotos" class="btn btn-primary w-full mt-2 py-2.5"><i data-lucide="save" class="w-4 h-4"></i>บันทึกรูปภาพ</button>
+      ${sectionHead('image', 'รูปภาพผู้สมัคร', 'ย้ายไปอยู่ในแท็บ <b>รายชื่อ</b> แล้ว — แตะชื่อผู้สมัครเพื่อเปลี่ยนรูป ชื่อ หรือหมายเลข')}
+      <button data-act="adminTab" data-tab="people" class="btn btn-secondary w-full py-2.5"><i data-lucide="users-round" class="w-4 h-4"></i>ไปที่แท็บรายชื่อ</button>
     </div>
 
     <div class="card p-4 border-rose-200">
@@ -1775,14 +2045,6 @@ function settingsHTML() {
       <button data-act="adminClear" class="btn btn-danger w-full py-2.5"><i data-lucide="trash-2" class="w-4 h-4"></i>ล้างคะแนนทั้งหมด</button>
     </div>
   </div>`;
-}
-
-function previewPhoto(id) {
-  const c = CANDIDATES.find(x => x.id === id);
-  const inp = $(`[data-photo="${id}"]`);
-  const box = $(`#pv-${id}`);
-  if (!c || !inp || !box) return;
-  box.innerHTML = photoHTML(c, { [id]: inp.value.trim() }, 'w-full h-full rounded-full', 'text-xs');
 }
 
 Object.assign(ACTIONS, {
@@ -1866,22 +2128,10 @@ Object.assign(ACTIONS, {
     toast(DEFAULT_GAS_URL ? 'กลับไปใช้ DEFAULT_GAS_URL แล้ว' : 'กลับสู่โหมดทดสอบ (localStorage) แล้ว', 'success');
     closeAdmin(); renderBadge();
   },
-  adminResetPhoto(el) { const inp = $(`[data-photo="${el.dataset.id}"]`); if (inp) { inp.value = ''; previewPhoto(el.dataset.id); } },
-  async adminSavePhotos(el) {
-    const photos = {};
-    for (const inp of $$('[data-photo]')) {
-      const v = inp.value.trim();
-      if (!v) continue;
-      if (!extractDriveId(v) && !/^https:\/\//i.test(v)) {
-        inp.focus(); toast('รูปแบบลิงก์รูปไม่ถูกต้อง: ใช้ลิงก์ Google Drive, Drive ID หรือ URL https', 'error'); return;
-      }
-      photos[inp.dataset.photo] = v;
-    }
-    setBusy(el, true);
-    try { await adminCall({ op: 'setConfig', photos }); toast('บันทึกรูปภาพแล้ว', 'success'); loadStatus(true); }
-    catch (err) { toast(err.message, 'error'); }
-    finally { setBusy(el, false); }
-  },
+  candAdd() { openCandidateEditor(null); },
+  candEdit(el) { openCandidateEditor(el.dataset.id); },
+  voterAdd() { openVoterEditor(null); },
+  voterEdit(el) { openVoterEditor(el.dataset.key); },
   adminClear() {
     confirmModal({
       icon: 'trash-2', tone: 'rose', danger: true,
@@ -1917,8 +2167,8 @@ document.addEventListener('input', e => {
   }
   else if (t.id === 'ballotSearch') { A.search = t.value; updateBallots(); }
   else if (t.id === 'scSearch') { SC.search = t.value; updateScDetail(); }
+  else if (t.id === 'peopleSearch') { A.peopleSearch = t.value; updatePeople(); }
 });
-document.addEventListener('change', e => { if (e.target.dataset && e.target.dataset.photo) previewPhoto(e.target.dataset.photo); });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
     const modal = $('#modalRoot');

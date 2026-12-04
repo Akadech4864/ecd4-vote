@@ -4,13 +4,16 @@
  * ฐานข้อมูล: Google Sheets (SPREADSHEET_ID ด้านล่าง) — ชีตทั้งหมดสร้างอัตโนมัติ
  *   - Votes  : บันทึกการลงคะแนน
  *   - Config : votingClosed / allowSelfVote / showScores / adminPin / viewPassword / candidatePhotos
- *   - Voters : รายชื่อผู้มีสิทธิ์ลงคะแนน — แก้ไขในชีตได้ทันที (เพิ่มแถว / ลบแถว / ตั้ง Active = FALSE)
+ *   - Voters : รายชื่อผู้มีสิทธิ์ลงคะแนน — แก้ที่หลังบ้าน (แท็บรายชื่อ) หรือในชีตได้ทันที (เพิ่มแถว / ลบแถว / ตั้ง Active = FALSE)
+ *   - Candidates : ผู้สมัคร (Id, No, Rank, First, Last, Photo) — แก้ที่หลังบ้าน (แท็บรายชื่อ) หรือในชีตได้ทันที
  *
  * API (POST body เป็น JSON แบบ text/plain หรือ GET ?action=status)
  *   สาธารณะ : { action: 'status' }
  *             { action: 'vote', voterName, voterType, candidateId, deviceId, fingerprint, ip, ua }
  *   ดูคะแนน  : { action: 'scores', pw, op?: 'setShowScores' | 'updateVote' | 'deleteVote' | 'clearVotes', ... }  ← รหัสผ่าน = Config.viewPassword
  *   หลังบ้าน : { action: 'admin', pin, op: 'login' | 'data' | 'setConfig' | 'changePin' | 'updateVote' | 'deleteVote' | 'clearVotes', ... }
+ *              op รายชื่อ: 'addVoter' {name, group} | 'updateVoter' {key, name, group} | 'deleteVoter' {key}
+ *                          'addCandidate' {no, rank, first, last, photo} | 'updateCandidate' {id, ...} | 'deleteCandidate' {id}
  *
  * กันโหวตแกล้ง: 1 เครื่อง (DeviceId) โหวตได้ 1 ครั้ง (Config.oneVotePerDevice) และบันทึกความพยายามโหวตซ้ำลงชีต Log
  *
@@ -28,6 +31,8 @@ var SHEET_LOG = 'Log';          // บันทึกการแก้ไข/�
 // 4 คอลัมน์ท้ายใช้ตรวจจับการโหวตแกล้ง: รหัสเครื่อง (สุ่มเก็บในเบราว์เซอร์), ลายนิ้วมือเครื่อง, IP (เบราว์เซอร์รายงานเอง), User-Agent
 var VOTE_HEADERS = ['Timestamp', 'VoterName', 'VoterKey', 'VoterType', 'CandidateId', 'CandidateName', 'DeviceId', 'Fingerprint', 'IP', 'UserAgent'];
 var VOTER_HEADERS = ['Group', 'Name', 'Active', 'Note'];
+var SHEET_CANDS = 'Candidates';
+var CAND_HEADERS = ['Id', 'No', 'Rank', 'First', 'Last', 'Photo'];
 var DEFAULT_VIEW_PASSWORD = 'Arthur4864';
 var DEFAULT_CONFIG = [
   ['votingClosed', 'false', 'true = ปิดโหวตและแสดงหน้าประกาศผล'],
@@ -42,17 +47,18 @@ var ALERT_PREFIX = 'แจ้งเตือน: ';   // แถวใน Log ท
 var PIN_MAX_FAILS = 8;          // ใส่รหัสผิดเกินจำนวนนี้ → ล็อก
 var PIN_LOCK_SECONDS = 300;     // ระยะเวลาล็อก (วินาที)
 
-// ต้องตรงกับ CANDIDATES ใน index.html (id และชื่อ)
-var CANDIDATES = [
-  { id: 'c01', no: 1,  name: 'พ.ต.ท. เริงชัย ชุดพิมาย' },
-  { id: 'c03', no: 3,  name: 'พ.ต.ท. อดิศักดิ์ เหล่าดี' },
-  { id: 'c04', no: 4,  name: 'พ.ต.ท. ณรงค์ศักดิ์ ธงอาญาสิทธิ์' },
-  { id: 'c05', no: 5,  name: 'พ.ต.ท.หญิง อัมพร จันทะวงศ์' },
-  { id: 'c06', no: 6,  name: 'พ.ต.ท. ถิรภัทร ภัททิยธนสาร' },
-  { id: 'c07', no: 7,  name: 'พ.ต.ท. อัคเดช ลัดดาวัลย์' },
-  { id: 'c08', no: 8,  name: 'พ.ต.ท. ชาญชล พรหมชนะ' },
-  { id: 'c09', no: 9,  name: 'พ.ต.ท.หญิง ปวรี เขื่อนเพ็ชร' },
-  { id: 'c10', no: 10, name: 'พ.ต.ท. นภัส หลักคำ' }
+// ผู้สมัครเริ่มต้น (ใช้เมื่อสร้างชีต Candidates ครั้งแรกเท่านั้น — หลังจากนั้นแก้ที่หลังบ้านหรือในชีตได้เลย)
+// [Id, No, Rank, First, Last, Photo] — Photo = Drive ID / ลิงก์ https / photos/ไฟล์.jpg ใน repo
+var CANDIDATE_SEED = [
+  ['c01', 1,  'พ.ต.ท.',     'เริงชัย',     'ชุดพิมาย',     ''],
+  ['c03', 3,  'พ.ต.ท.',     'อดิศักดิ์',   'เหล่าดี',      '1t5vCj0SCPVanrKxZmSlzQZQqitxjl6by'],
+  ['c04', 4,  'พ.ต.ท.',     'ณรงค์ศักดิ์', 'ธงอาญาสิทธิ์', '1yrKmHlOim-dTE4Ccz8vWlSVCANI6wgk3'],
+  ['c05', 5,  'พ.ต.ท.หญิง', 'อัมพร',      'จันทะวงศ์',    '1pccSlwzx-Cp3yzAgDjWJfql9KkNo6etb'],
+  ['c06', 6,  'พ.ต.ท.',     'ถิรภัทร',     'ภัททิยธนสาร',  ''],
+  ['c07', 7,  'พ.ต.ท.',     'อัคเดช',      'ลัดดาวัลย์',    'photos/c07.jpg'],
+  ['c08', 8,  'พ.ต.ท.',     'ชาญชล',      'พรหมชนะ',      '1g2hsRko1LzEJCt0oZKNOBeE1oE1YuRjo'],
+  ['c09', 9,  'พ.ต.ท.หญิง', 'ปวรี',        'เขื่อนเพ็ชร',   ''],
+  ['c10', 10, 'พ.ต.ท.',     'นภัส',        'หลักคำ',       '1q3aSNiCsoPGmuJjKoK2nAYz1jQihtRlE']
 ];
 
 // รายชื่อผู้มีสิทธิ์เริ่มต้น (ใช้เมื่อสร้างชีต Voters ครั้งแรกเท่านั้น)
@@ -179,6 +185,16 @@ function ensureSheets_(ss) {
     voters.getRange(2, 1, seed.length, VOTER_HEADERS.length).setValues(seed);
   }
 
+  var cands = ss.getSheetByName(SHEET_CANDS);
+  if (!cands) {
+    cands = ss.insertSheet(SHEET_CANDS);
+    cands.getRange('A:F').setNumberFormat('@');
+    cands.getRange('B:B').setNumberFormat('0');
+    cands.getRange(1, 1, 1, CAND_HEADERS.length).setValues([CAND_HEADERS]).setFontWeight('bold');
+    cands.setFrozenRows(1);
+    cands.getRange(2, 1, CANDIDATE_SEED.length, CAND_HEADERS.length).setValues(CANDIDATE_SEED);
+  }
+
   var cfg = ss.getSheetByName(SHEET_CONFIG);
   if (!cfg) {
     cfg = ss.insertSheet(SHEET_CONFIG);
@@ -195,7 +211,7 @@ function ensureSheets_(ss) {
       map[DEFAULT_CONFIG[i][0]] = DEFAULT_CONFIG[i][1];
     }
   }
-  return { ss: ss, votes: votes, voters: voters, config: cfg, configMap: map };
+  return { ss: ss, votes: votes, voters: voters, cands: cands, config: cfg, configMap: map };
 }
 
 function readConfigMap_(cfg) {
@@ -288,15 +304,45 @@ function readVoters_(sheet) {
   return out;
 }
 
-function tally_(votes) {
+/** ผู้สมัครจากชีต Candidates เรียงตามหมายเลข */
+function readCandidates_(sheet) {
+  var last = sheet.getLastRow();
+  if (last < 2) return [];
+  var vals = sheet.getRange(2, 1, last - 1, CAND_HEADERS.length).getValues();
+  var out = [], seen = {};
+  for (var i = 0; i < vals.length; i++) {
+    var id = String(vals[i][0]).trim();
+    var first = collapseName_(vals[i][3]);
+    if (!id || !first || seen[id]) continue;
+    seen[id] = true;
+    var rank = collapseName_(vals[i][2]), lastName = collapseName_(vals[i][4]);
+    out.push({
+      id: id, no: Number(vals[i][1]) || 0, rank: rank, first: first, last: lastName,
+      photo: String(vals[i][5] == null ? '' : vals[i][5]).trim(),
+      name: collapseName_(rank + ' ' + first + ' ' + lastName)
+    });
+  }
+  out.sort(function (a, b) { return a.no - b.no; });
+  return out;
+}
+/** อ่านครั้งเดียวต่อคำขอ (ล้างค่าหลังแก้ไขผู้สมัคร) */
+function cands_(sh) {
+  if (!sh.candList) sh.candList = readCandidates_(sh.cands);
+  return sh.candList;
+}
+function publicCands_(sh) {
+  return cands_(sh).map(function (c) { return { id: c.id, no: c.no, rank: c.rank, first: c.first, last: c.last, photo: c.photo }; });
+}
+
+function tally_(sh, votes) {
   var counts = {};
   for (var i = 0; i < votes.length; i++) counts[votes[i].candidateId] = (counts[votes[i].candidateId] || 0) + 1;
-  return CANDIDATES.map(function (c) { return { id: c.id, count: counts[c.id] || 0 }; });
+  return cands_(sh).map(function (c) { return { id: c.id, count: counts[c.id] || 0 }; });
 }
 
 /** อันดับแบบคะแนนเท่ากันได้อันดับเดียวกัน (1, 1, 3) — withCounts=false จะไม่ส่งตัวเลขคะแนนออกไป */
-function rankResults_(votes, withCounts) {
-  var rows = tally_(votes);                         // เรียงตามลำดับผู้สมัคร → sort แบบ stable
+function rankResults_(sh, votes, withCounts) {
+  var rows = tally_(sh, votes);                     // เรียงตามลำดับผู้สมัคร → sort แบบ stable
   rows.sort(function (a, b) { return b.count - a.count; });
   var rank = 0, prev = null;
   for (var i = 0; i < rows.length; i++) {
@@ -310,8 +356,9 @@ function rankResults_(votes, withCounts) {
   });
 }
 
-function findCandidate_(id) {
-  for (var i = 0; i < CANDIDATES.length; i++) if (CANDIDATES[i].id === id) return CANDIDATES[i];
+function findCandidate_(sh, id) {
+  var list = cands_(sh);
+  for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
   return null;
 }
 
@@ -328,20 +375,20 @@ function publicStatus_(sh) {
     showScores: cfg.showScores,
     oneVotePerDevice: cfg.oneVotePerDevice,
     photos: cfg.photos,
+    candidates: publicCands_(sh),
     voters: readVoters_(sh.voters),
     votedKeys: votes.map(function (v) { return v.voterKey; }).sort(),   // เฉพาะ "ใครลงแล้ว" — ไม่มีว่าโหวตให้ใคร
     totalVotes: votes.length,
     serverTime: new Date().toISOString()
   };
-  if (cfg.votingClosed) out.results = rankResults_(votes, cfg.showScores);
+  if (cfg.votingClosed) out.results = rankResults_(sh, votes, cfg.showScores);
   return out;
 }
 
 function castVote_(req) {
   var name = collapseName_(req.voterName);
   if (name.length < 4 || name.length > 120) return { ok: false, code: 'INVALID_NAME', error: 'กรุณาระบุชื่อผู้ลงคะแนนอย่างน้อย 4 ตัวอักษร' };
-  var cand = findCandidate_(String(req.candidateId || ''));
-  if (!cand) return { ok: false, code: 'INVALID_CANDIDATE', error: 'ไม่พบผู้สมัครที่เลือก' };
+  if (!String(req.candidateId || '')) return { ok: false, code: 'INVALID_CANDIDATE', error: 'ไม่พบผู้สมัครที่เลือก' };
   var key = voterKey_(name);
   var dev = deviceInfo_(req);
 
@@ -350,6 +397,8 @@ function castVote_(req) {
   var sh;
   try {
     sh = ensureSheets_(getSpreadsheet_());
+    var cand = findCandidate_(sh, String(req.candidateId));
+    if (!cand) return { ok: false, code: 'INVALID_CANDIDATE', error: 'ไม่พบผู้สมัครที่เลือก (รายชื่ออาจถูกแก้ไข กรุณารีเฟรช)' };
     var cfg = getConfig_(sh);
     if (cfg.votingClosed) return { ok: false, code: 'CLOSED', error: 'ปิดการลงคะแนนแล้ว' };
     if (!cfg.allowSelfVote && key === voterKey_(cand.name)) return { ok: false, code: 'SELF_VOTE', error: 'ไม่อนุญาตให้ลงคะแนนให้ตนเอง' };
@@ -513,7 +562,7 @@ function voteEditOp_(sh, req, by) {
     return null;
   }
   if (op === 'updateVote') {
-    var cand = findCandidate_(String(req.candidateId || ''));
+    var cand = findCandidate_(sh, String(req.candidateId || ''));
     if (!cand) return { ok: false, code: 'INVALID_CANDIDATE', error: 'ไม่พบผู้สมัครที่เลือก' };
     if (!getConfig_(sh).allowSelfVote && key === voterKey_(cand.name)) return { ok: false, code: 'SELF_VOTE', error: 'ไม่อนุญาตให้ลงคะแนนให้ตนเอง' };
     if (String(cur[4]) === cand.id) return null;
@@ -569,7 +618,7 @@ function adminOp_(req) {
       if ('allowSelfVote' in req) setConfigValue_(sh, 'allowSelfVote', req.allowSelfVote ? 'true' : 'false');
       if ('showScores' in req) setConfigValue_(sh, 'showScores', req.showScores ? 'true' : 'false');
       if ('oneVotePerDevice' in req) setConfigValue_(sh, 'oneVotePerDevice', req.oneVotePerDevice ? 'true' : 'false');
-      if (req.photos && typeof req.photos === 'object') setConfigValue_(sh, 'candidatePhotos', JSON.stringify(sanitizePhotos_(req.photos)));
+      if (req.photos && typeof req.photos === 'object') setConfigValue_(sh, 'candidatePhotos', JSON.stringify(sanitizePhotos_(sh, req.photos)));
     } else if (op === 'changePin') {
       var np = String(req.newPin == null ? '' : req.newPin).trim();
       if (!/^\d{4,8}$/.test(np)) return { ok: false, code: 'INVALID_PIN', error: 'PIN ต้องเป็นตัวเลข 4–8 หลัก' };
@@ -577,6 +626,9 @@ function adminOp_(req) {
     } else if (VOTE_EDIT_OPS[op]) {
       var err = voteEditOp_(sh, req, 'หลังบ้าน');
       if (err) return err;
+    } else if (PEOPLE_OPS[op]) {
+      var perr = peopleOp_(sh, req, 'หลังบ้าน');
+      if (perr) return perr;
     } else {
       return { ok: false, code: 'BAD_OP', error: 'ไม่รู้จักคำสั่ง' };
     }
@@ -587,16 +639,176 @@ function adminOp_(req) {
   return adminData_(sh);
 }
 
-function sanitizePhotos_(obj) {
+function sanitizePhotos_(sh, obj) {
   var out = {};
-  CANDIDATES.forEach(function (c) {
-    var v = obj[c.id];
-    if (typeof v !== 'string') return;
-    v = v.trim();
-    if (!v || v.length > 500) return;
-    if (/^https:\/\//i.test(v) || /^[\w-]{20,}$/.test(v)) out[c.id] = v;
+  cands_(sh).forEach(function (c) {
+    var v = cleanPhoto_(obj[c.id]);
+    if (v) out[c.id] = v;
   });
   return out;
+}
+
+/** รูปที่ยอมรับ: ลิงก์ https, Drive ID หรือไฟล์ใน repo (photos/ชื่อ.jpg) — อย่างอื่นคืนค่าว่าง */
+function cleanPhoto_(v) {
+  if (typeof v !== 'string') return '';
+  v = v.trim();
+  if (!v || v.length > 500) return '';
+  if (/^https:\/\//i.test(v) || /^[\w-]{20,}$/.test(v) || /^photos\/[\w.-]+\.(?:jpe?g|png|webp)$/i.test(v)) return v;
+  return '';
+}
+
+/* ============================== จัดการรายชื่อ (หลังบ้าน) ============================== */
+// ผู้มีสิทธิ์โหวต (ชีต Voters) และผู้สมัคร (ชีต Candidates) — ทุกครั้งจะบันทึกลงชีต Log
+
+var PEOPLE_OPS = { addVoter: true, updateVoter: true, deleteVoter: true, addCandidate: true, updateCandidate: true, deleteCandidate: true };
+
+/** คืนค่า null ถ้าสำเร็จ หรือ object error — ต้องเรียกภายใน lock */
+function peopleOp_(sh, req, by) {
+  var op = req.op;
+  if (op === 'addVoter' || op === 'updateVoter' || op === 'deleteVoter') return voterOp_(sh, req, by);
+  return candidateOp_(sh, req, by);
+}
+
+/** แถวในชีต Voters ที่ชื่อตรงกับ key: [{row, active}] */
+function voterRows_(sheet, key) {
+  var last = sheet.getLastRow();
+  if (last < 2 || !key) return [];
+  var vals = sheet.getRange(2, 1, last - 1, 3).getValues();
+  var out = [];
+  for (var i = 0; i < vals.length; i++) {
+    if (voterKey_(collapseName_(vals[i][1])) !== key) continue;
+    var a = String(vals[i][2]).trim().toUpperCase();
+    out.push({ row: i + 2, active: !(a === 'FALSE' || a === 'NO' || a === '0') });
+  }
+  return out;
+}
+
+function voterOp_(sh, req, by) {
+  var op = req.op;
+  var votes = readVotes_(sh.votes);
+  var hasVote = function (k) { for (var i = 0; i < votes.length; i++) if (votes[i].voterKey === k) return votes[i]; return null; };
+
+  if (op === 'deleteVoter') {
+    var dkey = String(req.key == null ? '' : req.key);
+    var drows = voterRows_(sh.voters, dkey);
+    if (!drows.length) return { ok: false, code: 'NOT_FOUND', error: 'ไม่พบรายชื่อนี้ (อาจถูกลบไปแล้ว) กรุณารีเฟรช' };
+    var dname = sh.voters.getRange(drows[0].row, 2).getValue();
+    for (var d = drows.length - 1; d >= 0; d--) sh.voters.deleteRow(drows[d].row);
+    logAction_(sh, by, 'ลบผู้มีสิทธิ์โหวต', dname + (hasVote(dkey) ? ' (โหวตไปแล้ว — คะแนนยังอยู่)' : ''));
+    return null;
+  }
+
+  var name = collapseName_(req.name);
+  var group = collapseName_(req.group).slice(0, 120) || 'อื่นๆ';
+  if (name.length < 4 || name.length > 120) return { ok: false, code: 'INVALID_NAME', error: 'กรุณาระบุชื่อพร้อมยศ อย่างน้อย 4 ตัวอักษร' };
+  var key = voterKey_(name);
+  var same = voterRows_(sh.voters, key);
+
+  if (op === 'addVoter') {
+    var activeRow = same.filter(function (r) { return r.active; })[0];
+    if (activeRow) return { ok: false, code: 'DUPLICATE', error: 'มีชื่อนี้ในรายชื่อแล้ว' };
+    if (same.length) {   // เคยถูกปิดไว้ (Active = FALSE) → เปิดกลับมา
+      sh.voters.getRange(same[0].row, 1, 1, 3).setValues([[safeCell_(group), safeCell_(name), true]]);
+    } else {
+      sh.voters.appendRow([safeCell_(group), safeCell_(name), true, '']);
+    }
+    logAction_(sh, by, 'เพิ่มผู้มีสิทธิ์โหวต', name + ' · ' + group);
+    return null;
+  }
+
+  // updateVoter
+  var oldKey = String(req.key == null ? '' : req.key);
+  var rows = voterRows_(sh.voters, oldKey);
+  if (!rows.length) return { ok: false, code: 'NOT_FOUND', error: 'ไม่พบรายชื่อนี้ (อาจถูกลบไปแล้ว) กรุณารีเฟรช' };
+  if (key !== oldKey && same.some(function (r) { return r.active; })) return { ok: false, code: 'DUPLICATE', error: 'มีชื่อนี้ในรายชื่อแล้ว' };
+  if (key !== oldKey && hasVote(oldKey) && hasVote(key)) return { ok: false, code: 'DUPLICATE', error: 'ทั้งชื่อเดิมและชื่อใหม่มีคะแนนอยู่แล้ว — ลบคะแนนใดคะแนนหนึ่งก่อน' };
+  var before = sh.voters.getRange(rows[0].row, 1, 1, 2).getValues()[0];
+  sh.voters.getRange(rows[0].row, 1, 1, 3).setValues([[safeCell_(group), safeCell_(name), true]]);
+  // คะแนนที่ลงไว้ด้วยชื่อเดิม → ย้ายตามชื่อใหม่ เพื่อไม่ให้โหวตซ้ำได้
+  var vrow = findVoteRow_(sh.votes, oldKey);
+  if (vrow && (key !== oldKey || collapseName_(before[1]) !== name)) sh.votes.getRange(vrow, 2, 1, 2).setValues([[safeCell_(name), safeCell_(key)]]);
+  logAction_(sh, by, 'แก้ไขผู้มีสิทธิ์โหวต', before[1] + ' · ' + before[0] + ' → ' + name + ' · ' + group);
+  return null;
+}
+
+function candidateRow_(sheet, id) {
+  var last = sheet.getLastRow();
+  if (last < 2 || !id) return 0;
+  var ids = sheet.getRange(2, 1, last - 1, 1).getValues();
+  for (var i = 0; i < ids.length; i++) if (String(ids[i][0]).trim() === id) return i + 2;
+  return 0;
+}
+
+function candidateOp_(sh, req, by) {
+  var op = req.op;
+  var list = cands_(sh);
+  var votes = readVotes_(sh.votes);
+  var countFor = function (id) { var n = 0; for (var i = 0; i < votes.length; i++) if (votes[i].candidateId === id) n++; return n; };
+
+  if (op === 'deleteCandidate') {
+    var did = String(req.id || '');
+    var drow = candidateRow_(sh.cands, did);
+    if (!drow) return { ok: false, code: 'NOT_FOUND', error: 'ไม่พบผู้สมัครนี้ (อาจถูกลบไปแล้ว) กรุณารีเฟรช' };
+    var n = countFor(did);
+    if (n) return { ok: false, code: 'HAS_VOTES', error: 'ผู้สมัครนี้มีคะแนน ' + n + ' คะแนน — ย้ายหรือลบคะแนนเหล่านั้นก่อน (แท็บใครโหวตใคร)' };
+    var dc = findCandidate_(sh, did);
+    sh.cands.deleteRow(drow);
+    sh.candList = null;
+    logAction_(sh, by, 'ลบผู้สมัคร', dc ? dc.no + '. ' + dc.name : did);
+    return null;
+  }
+
+  var rank = collapseName_(req.rank).slice(0, 30);
+  var first = collapseName_(req.first).slice(0, 60);
+  var lastName = collapseName_(req.last).slice(0, 60);
+  if (!first || !lastName) return { ok: false, code: 'INVALID_NAME', error: 'กรุณาระบุชื่อและนามสกุลผู้สมัคร' };
+  var no = parseInt(req.no, 10);
+  if (!(no >= 1 && no <= 999)) return { ok: false, code: 'INVALID_NO', error: 'หมายเลขผู้สมัครต้องเป็นตัวเลข 1–999' };
+  var photo = cleanPhoto_(req.photo);
+  if (req.photo && String(req.photo).trim() && !photo) return { ok: false, code: 'INVALID_PHOTO', error: 'รูปแบบลิงก์รูปไม่ถูกต้อง: ใช้ลิงก์ Google Drive, Drive ID หรือ URL https' };
+  var fullName = collapseName_(rank + ' ' + first + ' ' + lastName);
+  var key = voterKey_(fullName);
+
+  if (op === 'addCandidate') {
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].no === no) return { ok: false, code: 'DUP_NO', error: 'หมายเลข ' + no + ' มีผู้สมัครแล้ว' };
+      if (voterKey_(list[i].name) === key) return { ok: false, code: 'DUPLICATE', error: 'มีผู้สมัครชื่อนี้แล้ว' };
+    }
+    var max = 0;
+    list.forEach(function (c) { var m = /^c(\d+)$/.exec(c.id); if (m) max = Math.max(max, Number(m[1])); });
+    var id = 'c' + ('0' + (max + 1)).slice(-2);
+    while (candidateRow_(sh.cands, id)) id = 'c' + (Number(id.slice(1)) + 1);
+    sh.cands.appendRow([id, no, safeCell_(rank), safeCell_(first), safeCell_(lastName), safeCell_(photo)]);
+    sh.candList = null;
+    logAction_(sh, by, 'เพิ่มผู้สมัคร', no + '. ' + fullName);
+    return null;
+  }
+
+  // updateCandidate
+  var cid = String(req.id || '');
+  var row = candidateRow_(sh.cands, cid);
+  var cur = findCandidate_(sh, cid);
+  if (!row || !cur) return { ok: false, code: 'NOT_FOUND', error: 'ไม่พบผู้สมัครนี้ (อาจถูกลบไปแล้ว) กรุณารีเฟรช' };
+  for (var j = 0; j < list.length; j++) {
+    if (list[j].id === cid) continue;
+    if (list[j].no === no) return { ok: false, code: 'DUP_NO', error: 'หมายเลข ' + no + ' มีผู้สมัครแล้ว' };
+    if (voterKey_(list[j].name) === key) return { ok: false, code: 'DUPLICATE', error: 'มีผู้สมัครชื่อนี้แล้ว' };
+  }
+  sh.cands.getRange(row, 2, 1, 5).setValues([[no, safeCell_(rank), safeCell_(first), safeCell_(lastName), safeCell_(photo)]]);
+  sh.candList = null;
+  // รูปที่เคยตั้งแยกไว้ใน Config.candidatePhotos → ใช้รูปจากชีต Candidates แทน
+  var photos = getConfig_(sh).photos;
+  if (photos[cid] != null) { delete photos[cid]; setConfigValue_(sh, 'candidatePhotos', JSON.stringify(photos)); }
+  // ชื่อในชีต Votes ให้ตรงกับชื่อใหม่
+  if (cur.name !== fullName) {
+    var last = sh.votes.getLastRow();
+    if (last >= 2) {
+      var ids = sh.votes.getRange(2, 5, last - 1, 2).getValues();
+      for (var k = 0; k < ids.length; k++) if (String(ids[k][0]) === cid) sh.votes.getRange(k + 2, 6).setValue(safeCell_(fullName));
+    }
+  }
+  logAction_(sh, by, 'แก้ไขผู้สมัคร', cur.no + '. ' + cur.name + ' → ' + no + '. ' + fullName + (photo !== cur.photo ? ' (เปลี่ยนรูป)' : ''));
+  return null;
 }
 
 function adminData_(sh) {
@@ -605,10 +817,11 @@ function adminData_(sh) {
   return {
     ok: true,
     config: { votingClosed: cfg.votingClosed, allowSelfVote: cfg.allowSelfVote, showScores: cfg.showScores, oneVotePerDevice: cfg.oneVotePerDevice, photos: cfg.photos },
+    candidates: publicCands_(sh),
     voters: readVoters_(sh.voters),
     votes: votes,
     alerts: readAlerts_(sh),
-    results: tally_(votes),
+    results: tally_(sh, votes),
     votedKeys: votes.map(function (v) { return v.voterKey; }),
     totalVotes: votes.length,
     serverTime: new Date().toISOString()
