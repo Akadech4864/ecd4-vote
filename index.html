@@ -40,6 +40,7 @@
   .tabular-nums { font-variant-numeric: tabular-nums; }
   .safe-bottom { padding-bottom: max(0.875rem, env(safe-area-inset-bottom)); }
   .fade-in { animation: fadeIn .28s ease-out both; }
+  .no-anim .fade-in { animation: none; }
   @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
   .sheet-in { animation: sheetIn .28s cubic-bezier(.2,.8,.2,1) both; }
   @keyframes sheetIn { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: none; } }
@@ -47,7 +48,6 @@
   @keyframes sk { 0% { background-position: 100% 50%; } 100% { background-position: 0 50%; } }
   .spin { animation: spin 1s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
-  #shieldBtn { touch-action: manipulation; user-select: none; -webkit-user-select: none; }
   /* การ์ดผู้สมัคร (รูปวงกลม) */
   .cand { transition: opacity .2s, transform .15s; -webkit-touch-callout: none; }
   .cand:not(:disabled):active { transform: scale(.96); }
@@ -66,17 +66,15 @@
 
 <header class="sticky top-0 z-30 bg-white/85 backdrop-blur-md border-b border-slate-200/70">
   <div class="max-w-md mx-auto px-4 h-14 flex items-center gap-2.5">
-    <button id="shieldBtn" type="button" aria-label="บก.ปอศ." class="w-10 h-10 shrink-0 grid place-items-center">
-      <img src="logo.png" alt="ตรา บก.ปอศ." class="w-10 h-10 object-contain pointer-events-none" draggable="false">
-    </button>
+    <img src="logo.png" alt="ตรา บก.ปอศ." class="w-10 h-10 object-contain shrink-0" draggable="false">
     <div class="leading-tight min-w-0">
       <div class="text-[15px] font-semibold tracking-tight truncate">เลือกหัวหน้างานสอบสวน</div>
       <div class="text-[11px] text-slate-500 tracking-wide">กก.4 บก.ปอศ.</div>
     </div>
     <div class="ml-auto flex items-center gap-1.5 shrink-0">
       <span id="modeBadge"></span>
-      <button type="button" data-act="openScoresPrompt" class="inline-flex items-center gap-1.5 text-xs font-medium pl-2.5 pr-3 h-8 rounded-full bg-slate-100 text-slate-700 hover:bg-slate-200 active:scale-[.97] transition">
-        <i data-lucide="chart-no-axes-column" class="w-3.5 h-3.5"></i>ดูคะแนน
+      <button type="button" data-act="openAdminPrompt" class="inline-flex items-center gap-1.5 text-xs font-medium pl-2.5 pr-3 h-8 rounded-full bg-slate-100 text-slate-700 hover:bg-slate-200 active:scale-[.97] transition">
+        <i data-lucide="settings" class="w-3.5 h-3.5"></i>ตั้งค่า
       </button>
     </div>
   </div>
@@ -85,7 +83,6 @@
 <main id="main" class="max-w-md mx-auto px-4 pt-4 pb-28"></main>
 <div id="footer"></div>
 <div id="adminRoot"></div>
-<div id="scoresRoot"></div>
 <div id="modalRoot"></div>
 <div id="toastRoot" class="fixed top-3 inset-x-0 z-[70] px-4 space-y-2 pointer-events-none"></div>
 
@@ -105,7 +102,7 @@ const POLL_VOTER_MS = 15000;
 const POLL_ADMIN_MS = 8000;
 
 /* ---------------- ผู้สมัคร (รอง ผกก.(สอบสวน) กก.4 บก.ปอศ.) ----------------
- * รายการนี้เป็นค่าเริ่มต้น/โหมดทดสอบ — เมื่อเชื่อม Google Sheets จะถูกแทนที่ด้วยชีต "Candidates" (แก้ได้ที่หลังบ้าน แท็บรายชื่อ)
+ * รายการนี้เป็นค่าเริ่มต้น/โหมดทดสอบ — เมื่อเชื่อม Google Sheets จะถูกแทนที่ด้วยชีต "Candidates" (แก้ได้ที่ปุ่มตั้งค่า แท็บรายชื่อ)
  */
 const CANDIDATES = [
   { id: 'c01', no: 1,  rank: 'พ.ต.ท.',     first: 'เริงชัย',     last: 'ชุดพิมาย',     driveId: '', initials: 'รช' },
@@ -298,9 +295,8 @@ const MSG = {
   CLOSED: 'ปิดการลงคะแนนแล้ว',
   SELF_VOTE: 'ไม่อนุญาตให้ลงคะแนนให้ตนเอง',
   ALREADY_VOTED: 'ชื่อนี้ได้ลงคะแนนไปแล้ว',
-  BAD_PIN: 'รหัส PIN ไม่ถูกต้อง',
   BAD_PW: 'รหัสผ่านไม่ถูกต้อง',
-  INVALID_PIN: 'PIN ต้องเป็นตัวเลข 4–8 หลัก',
+  INVALID_PASSWORD: 'รหัสผ่านต้องยาว 4–64 ตัวอักษร',
   NOT_FOUND: 'ไม่พบรายการนี้ (อาจถูกลบไปแล้ว) กรุณารีเฟรช',
   BAD_OP: 'ไม่รู้จักคำสั่ง'
 };
@@ -308,7 +304,7 @@ function fail(code) { const e = new Error(MSG[code] || code); e.code = code; thr
 function lsGet(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } }
 function lsSet(k, v) { localStorage.setItem(k, JSON.stringify(v)); }
 function localCfg() {
-  return Object.assign({ votingClosed: false, allowSelfVote: false, showScores: false, oneVotePerDevice: true, adminPin: '4444', viewPassword: 'Arthur4864', photos: {} }, lsGet(LS_KEYS.config, {}));
+  return Object.assign({ votingClosed: false, allowSelfVote: false, showScores: false, oneVotePerDevice: true, viewPassword: 'Arthur4864', photos: {} }, lsGet(LS_KEYS.config, {}));
 }
 function localAlert(type, detail) {
   const log = lsGet(LS_KEYS.log, []);
@@ -388,16 +384,9 @@ async function localHandle(p) {
     lsSet(LS_KEYS.votes, votes);
     return Object.assign(localStatus(), { voted: true });
   }
-  if (p.action === 'scores') {
-    const cfg = localCfg();
-    if (String(p.pw == null ? '' : p.pw).trim() !== String(cfg.viewPassword)) fail('BAD_PW');
-    if (p.op === 'setShowScores') { cfg.showScores = !!p.show; lsSet(LS_KEYS.config, cfg); }
-    else if (VOTE_EDIT_OPS.includes(p.op)) localVoteEdit(p, cfg);
-    return localAdminData();
-  }
   if (p.action === 'admin') {
     const cfg = localCfg();
-    if (String(p.pin || '') !== String(cfg.adminPin)) fail('BAD_PIN');
+    if (String(p.pw == null ? '' : p.pw).trim() !== String(cfg.viewPassword)) fail('BAD_PW');
     if (p.op === 'setConfig') {
       if ('votingClosed' in p) cfg.votingClosed = !!p.votingClosed;
       if ('allowSelfVote' in p) cfg.allowSelfVote = !!p.allowSelfVote;
@@ -405,9 +394,10 @@ async function localHandle(p) {
       if ('oneVotePerDevice' in p) cfg.oneVotePerDevice = !!p.oneVotePerDevice;
       if (p.photos) cfg.photos = sanitizePhotos(p.photos);
       lsSet(LS_KEYS.config, cfg);
-    } else if (p.op === 'changePin') {
-      if (!/^\d{4,8}$/.test(String(p.newPin || ''))) fail('INVALID_PIN');
-      cfg.adminPin = String(p.newPin);
+    } else if (p.op === 'changePassword') {
+      const np = String(p.newPassword == null ? '' : p.newPassword).trim();
+      if (np.length < 4 || np.length > 64) fail('INVALID_PASSWORD');
+      cfg.viewPassword = np;
       lsSet(LS_KEYS.config, cfg);
     } else if (VOTE_EDIT_OPS.includes(p.op)) {
       localVoteEdit(p, cfg);
@@ -513,8 +503,7 @@ const S = {
   step: 1, voter: null, manual: false, manualName: '', search: '',
   candidateId: null, done: false, showPending: false
 };
-const A = { open: false, pin: null, data: null, tab: 'results', search: '', timer: null, lastSync: null };
-const SC = { open: false, pw: null, data: null, tab: 'rank', search: '', timer: null, lastSync: null };
+const A = { open: false, pw: null, data: null, tab: 'rank', search: '', peopleSearch: '', timer: null, lastSync: null };
 const charts = {};
 
 /** รายชื่อผู้มีสิทธิ์ (มาจากชีต Voters หรือรายชื่อโหมดทดสอบ) */
@@ -581,7 +570,7 @@ function showModal({ html, onMount, dismissible = true }) {
 }
 function closeModal() {
   $('#modalRoot').innerHTML = '';
-  if (!A.open && !SC.open) document.body.style.overflow = '';
+  if (!A.open) document.body.style.overflow = '';
 }
 function setBusy(btn, on) {
   if (!btn) return;
@@ -1147,7 +1136,7 @@ async function loadStatus(silent = false) {
     const wasLoading = S.loading; S.loading = false;
     const modeChanged = !prev || prev.votingClosed !== st.votingClosed || prev.allowSelfVote !== st.allowSelfVote;
     if (!silent || wasLoading || modeChanged) {
-      if (!$('#modalRoot').innerHTML || modeChanged) { if (modeChanged && !SC.open && !A.open) closeModal(); render(); }
+      if (!$('#modalRoot').innerHTML || modeChanged) { if (modeChanged && !A.open) closeModal(); render(); }
     } else if (!st.votingClosed) {
       if (S.voter && S.step === 1 && !S.manual && (st.votedKeys || []).includes(S.voter.key)) S.voter = null;
       updateStatusCard();
@@ -1162,29 +1151,28 @@ async function loadStatus(silent = false) {
 }
 
 /* =====================================================================
- *  หน้า "ดูคะแนน" — ต้องใส่รหัสผ่าน (ตรวจที่เซิร์ฟเวอร์ ไม่ได้ฝังในหน้าเว็บ)
- *  แท็บ 1: สรุปอันดับคะแนน · แท็บ 2: ตารางใครโหวตใคร
- *  สวิตช์ "แสดงตัวเลขคะแนนบนหน้าประกาศ" ควบคุมหน้าประกาศผลสำหรับที่ประชุม
+ *  ตั้งค่า / ผู้ดูแล — ปุ่ม "ตั้งค่า" มุมขวาบน + รหัสผ่านเดียว (ตรวจที่เซิร์ฟเวอร์ ไม่ได้ฝังในหน้าเว็บ)
+ *  แท็บ: คะแนน · ใครโหวตใคร · รายชื่อ · ตั้งค่า
  * ===================================================================== */
-function openScoresPrompt() {
-  if (SC.open || $('#pwInput')) return;
+function openAdminPrompt() {
+  if (A.open || $('#pwInput')) return;
   showModal({
     html: `
       <div class="text-center">
-        <div class="mx-auto w-12 h-12 rounded-2xl bg-navy text-white grid place-items-center"><i data-lucide="chart-no-axes-column" class="w-5 h-5"></i></div>
-        <h3 class="mt-3 text-lg font-semibold tracking-tight">ดูคะแนนโหวต</h3>
-        <p class="mt-1 text-sm text-slate-500">สำหรับผู้ดูแล — กรอกรหัสผ่านเพื่อเข้าดู</p>
+        <div class="mx-auto w-12 h-12 rounded-2xl bg-navy text-white grid place-items-center"><i data-lucide="settings" class="w-5 h-5"></i></div>
+        <h3 class="mt-3 text-lg font-semibold tracking-tight">ตั้งค่าและดูคะแนน</h3>
+        <p class="mt-1 text-sm text-slate-500">สำหรับผู้ดูแล — กรอกรหัสผ่าน</p>
       </div>
       <form id="pwForm" class="mt-4" autocomplete="off">
         <div class="relative">
-          <input id="pwInput" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" aria-label="รหัสผ่านผู้ดูแล" placeholder="รหัสผ่าน"
+          <input id="pwInput" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" aria-label="รหัสผ่านผู้ดูแล" placeholder="รหัสผ่าน"
             class="input text-center text-lg py-3 pr-11">
           <button type="button" data-m="peek" class="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg grid place-items-center text-slate-400 hover:text-slate-600" aria-label="แสดงรหัสผ่าน"><i data-lucide="eye" class="w-4 h-4"></i></button>
         </div>
         <p id="pwErr" class="text-center text-sm text-rose-600 mt-2 min-h-[1.25rem]"></p>
         <div class="grid grid-cols-2 gap-2 mt-1">
           <button type="button" data-m="cancel" class="btn btn-secondary">ยกเลิก</button>
-          <button type="submit" class="btn btn-primary">เข้าดูคะแนน</button>
+          <button type="submit" class="btn btn-primary">เข้าสู่ระบบ</button>
         </div>
       </form>`,
     onMount(root) {
@@ -1194,14 +1182,14 @@ function openScoresPrompt() {
       $('[data-m=peek]', root).onclick = () => { inp.type = inp.type === 'password' ? 'text' : 'password'; inp.focus(); };
       $('#pwForm').onsubmit = async ev => {
         ev.preventDefault();
-        const pw = inp.value;
-        if (!pw.trim()) return;
+        const pw = inp.value.trim();
+        if (!pw) return;
         const btn = $('button[type=submit]', root);
         setBusy(btn, true);
         try {
-          const res = await api({ action: 'scores', pw });
-          SC.pw = pw; SC.data = res; SC.lastSync = new Date();
-          closeModal(); openScores();
+          const res = await api({ action: 'admin', op: 'login', pw });
+          A.pw = pw; A.data = res; A.lastSync = new Date();
+          closeModal(); openAdmin();
         } catch (err) {
           $('#pwErr').textContent = err.message; inp.value = ''; inp.focus(); setBusy(btn, false);
         }
@@ -1210,97 +1198,130 @@ function openScoresPrompt() {
   });
 }
 
-function openScores() {
-  SC.open = true; SC.tab = 'rank'; SC.search = '';
+function openAdmin() {
+  A.open = true; A.tab = 'rank'; A.search = ''; A.peopleSearch = '';
   document.body.style.overflow = 'hidden';
-  renderScores();
-  clearInterval(SC.timer);
-  SC.timer = setInterval(() => { if (!document.hidden) refreshScores(true); }, POLL_ADMIN_MS);
+  renderAdmin();
+  clearInterval(A.timer);
+  A.timer = setInterval(() => { if (!document.hidden) refreshAdmin(true); }, POLL_ADMIN_MS);
 }
-function closeScores() {
-  clearInterval(SC.timer);
-  SC.open = false; SC.pw = null; SC.data = null;
-  $('#scoresRoot').innerHTML = '';
-  if (!A.open) document.body.style.overflow = '';
+function closeAdmin() {
+  clearInterval(A.timer);
+  A.open = false; A.pw = null; A.data = null;
+  $('#adminRoot').innerHTML = '';
+  document.body.style.overflow = '';
+  loadStatus();
 }
-async function scoresCall(payload) {
-  const res = await api(Object.assign({ action: 'scores', pw: SC.pw }, payload || {}));
-  SC.data = res; SC.lastSync = new Date();
-  return res;
+/** อัปเดตเฉพาะส่วนที่แสดงอยู่ (ไม่สร้างแท็บใหม่ทั้งหน้า เพื่อไม่ให้ช่องค้นหา/ตำแหน่งเลื่อนหาย) */
+function updateAdminViews() {
+  renderAdminTop();
+  if (A.tab === 'rank') renderAdminBody(false);
+  else if (A.tab === 'ballots') updateBallots();
+  else if (A.tab === 'people') updatePeople();
 }
-async function refreshScores(silent) {
-  if (!SC.open) return;
+async function refreshAdmin(silent) {
+  if (!A.open) return;
   try {
-    await scoresCall();
-    if (!SC.open) return;
-    renderScTop();
-    if (SC.tab === 'rank') renderScBody(); else updateScDetail();
+    const res = await api({ action: 'admin', op: 'data', pw: A.pw });
+    if (!A.open) return;
+    A.data = res; A.lastSync = new Date();
+    if (A.tab !== 'settings') updateAdminViews(); else renderAdminTop();
     if (!silent) toast('อัปเดตข้อมูลล่าสุดแล้ว', 'success');
   } catch (err) {
-    if (err.code === 'BAD_PW' || err.code === 'LOCKED') { toast('รหัสผ่านถูกเปลี่ยน กรุณาเข้าใหม่', 'error'); closeScores(); }
+    if (err.code === 'BAD_PW' || err.code === 'LOCKED') { toast('รหัสผ่านถูกเปลี่ยน กรุณาเข้าสู่ระบบใหม่', 'error'); closeAdmin(); }
     else if (!silent) toast(err.message, 'error');
   }
 }
+async function adminCall(payload) {
+  const res = await api(Object.assign({ action: 'admin', pw: A.pw }, payload));
+  A.data = res; A.lastSync = new Date();
+  return res;
+}
 
-function renderScores() {
-  const tabs = [['rank', 'list-ordered', 'อันดับคะแนน'], ['detail', 'table-properties', 'ใครโหวตใคร']];
-  $('#scoresRoot').innerHTML = `
-  <div class="fixed inset-0 z-40 bg-slate-50 overflow-y-auto fade-in" id="scoresScroll">
+function renderAdmin() {
+  const tabs = [['rank', 'trophy', 'คะแนน'], ['ballots', 'list-checks', 'ใครโหวตใคร'], ['people', 'users-round', 'รายชื่อ'], ['settings', 'settings-2', 'ตั้งค่า']];
+  $('#adminRoot').innerHTML = `
+  <div class="fixed inset-0 z-40 bg-slate-50 overflow-y-auto fade-in" id="adminScroll">
     <header class="sticky top-0 z-10 bg-white/90 backdrop-blur-md border-b border-slate-200/70">
       <div class="max-w-3xl mx-auto px-4 h-14 flex items-center gap-3">
         <img src="logo.png" alt="" class="w-10 h-10 object-contain shrink-0">
-        <div class="leading-tight min-w-0"><div class="text-[15px] font-semibold">คะแนนโหวต</div><div id="scSync" class="text-[11px] text-slate-500 truncate"></div></div>
-        <button data-act="scRefresh" class="ml-auto w-9 h-9 rounded-full hover:bg-slate-100 grid place-items-center" aria-label="รีเฟรช"><i data-lucide="refresh-cw" class="w-4 h-4"></i></button>
-        <button data-act="scClose" class="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 grid place-items-center" aria-label="ปิดหน้าคะแนน"><i data-lucide="x" class="w-5 h-5"></i></button>
+        <div class="leading-tight min-w-0"><div class="text-[15px] font-semibold">ตั้งค่าและดูคะแนน</div><div id="adminSync" class="text-[11px] text-slate-500 truncate"></div></div>
+        <button data-act="adminRefresh" class="ml-auto w-9 h-9 rounded-full hover:bg-slate-100 grid place-items-center" aria-label="รีเฟรช"><i data-lucide="refresh-cw" class="w-4 h-4"></i></button>
+        <button data-act="adminClose" class="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 grid place-items-center" aria-label="ปิด"><i data-lucide="x" class="w-5 h-5"></i></button>
       </div>
     </header>
     <div class="max-w-3xl mx-auto px-4 py-4 pb-16 space-y-4">
-      <div id="scTop" class="space-y-3"></div>
-      <div class="grid grid-cols-2 gap-1 p-1 rounded-full bg-slate-200/70" role="tablist">
-        ${tabs.map(([k, ic, label]) => `<button role="tab" aria-selected="${SC.tab === k}" data-act="scTab" data-tab="${k}"
-          class="flex items-center justify-center gap-1.5 py-2.5 rounded-full text-[13px] font-medium transition ${SC.tab === k ? 'bg-white text-navy shadow-sm' : 'text-slate-500 hover:text-slate-700'}">
-          <i data-lucide="${ic}" class="w-4 h-4 shrink-0"></i><span class="truncate">${label}</span></button>`).join('')}
+      <div id="adminTop" class="space-y-3"></div>
+      <div class="sticky top-14 z-[5] -mx-4 px-4 py-1 bg-slate-50/95 backdrop-blur-sm">
+        <div class="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-slate-200/70" role="tablist">
+          ${tabs.map(([k, ic, label]) => `<button role="tab" aria-selected="${A.tab === k}" data-act="adminTab" data-tab="${k}"
+            class="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 py-2 sm:py-2.5 px-1 rounded-xl text-[12px] sm:text-[13px] font-medium transition min-w-0 ${A.tab === k ? 'bg-white text-navy shadow-sm' : 'text-slate-500 hover:text-slate-700'}">
+            <i data-lucide="${ic}" class="w-4 h-4 shrink-0"></i><span class="truncate max-w-full">${label}</span></button>`).join('')}
+        </div>
       </div>
-      <div id="scBody"></div>
+      <div id="adminBody"></div>
     </div>
   </div>`;
-  renderScTop();
-  renderScBody();
+  renderAdminTop();
+  renderAdminBody();
   icons();
 }
 
-function renderScTop() {
-  const d = SC.data;
-  if (!d || !$('#scTop')) return;
-  const st = stats(d);
-  const on = !!d.config.showScores;
-  const closed = !!d.config.votingClosed;
-  $('#scSync').textContent = `อัปเดต ${SC.lastSync ? SC.lastSync.toLocaleTimeString('th-TH') : '-'} · ${closed ? 'ปิดโหวตแล้ว' : 'กำลังเปิดโหวต'}`;
-  $('#scTop').innerHTML = `
-    <div class="grid grid-cols-3 gap-2">
-      ${tileHTML('โหวตแล้ว', `${st.votedEligible}/${st.total}`)}${tileHTML('คะแนนรวม', d.totalVotes)}${tileHTML('ยังไม่โหวต', st.pending.length)}
-    </div>
-    <div class="card p-3.5 flex items-center gap-3">
-      <div class="w-10 h-10 rounded-full grid place-items-center shrink-0 ${on ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-100 text-slate-500'}"><i data-lucide="${on ? 'eye' : 'eye-off'}" class="w-5 h-5"></i></div>
+function renderAdminTop() {
+  if (!A.data || !$('#adminTop')) return;
+  const closed = !!A.data.config.votingClosed;
+  const st = stats(A.data);
+  const sync = $('#adminSync');
+  if (sync) sync.textContent = `อัปเดต ${A.lastSync ? A.lastSync.toLocaleTimeString('th-TH') : '-'} · ${isRemote() ? 'Google Sheets' : 'โหมดทดสอบ (เก็บในเครื่องนี้)'}`;
+  $('#adminTop').innerHTML = `
+    <div class="card p-4 flex items-center gap-3.5">
+      <div class="w-11 h-11 rounded-xl grid place-items-center shrink-0 ${closed ? 'bg-rose-50 text-rose-600' : 'bg-emerald-50 text-emerald-600'}"><i data-lucide="${closed ? 'lock' : 'lock-open'}" class="w-5 h-5"></i></div>
       <div class="flex-1 min-w-0">
-        <div class="text-sm font-semibold">โชว์คะแนนบนหน้าประกาศ</div>
-        <div class="text-xs text-slate-500">${on ? 'แสดงอันดับ + คะแนน' : 'แสดงเฉพาะอันดับ'}${closed ? '' : ' · เห็นเมื่อปิดโหวต'}</div>
+        <div class="font-semibold">${closed ? 'ปิดโหวตแล้ว' : 'เปิดโหวตอยู่'}</div>
+        <div class="text-xs text-slate-500">${closed ? 'หน้าหลักแสดงผลประกาศ' : 'ผู้มีสิทธิ์กำลังลงคะแนน'}</div>
       </div>
-      ${switchHTML('scToggleShow', on, 'โชว์คะแนนบนหน้าประกาศ')}
+      <button data-act="adminToggleVoting" class="btn ${closed ? 'btn-success' : 'btn-danger'} px-4 py-2.5 shrink-0">
+        <i data-lucide="${closed ? 'lock-open' : 'lock'}" class="w-4 h-4"></i>${closed ? 'เปิดโหวต' : 'ปิดโหวต'}</button>
+    </div>
+    <div class="grid grid-cols-3 gap-2">
+      ${tileHTML('โหวตแล้ว', `${st.votedEligible}/${st.total}`)}${tileHTML('คะแนนรวม', A.data.totalVotes)}${tileHTML('ยังไม่โหวต', st.pending.length)}
     </div>`;
   icons();
 }
 
-function renderScBody() {
-  const body = $('#scBody');
-  if (!body || !SC.data) return;
-  if (SC.tab === 'rank') body.innerHTML = scRankHTML();
-  else { body.innerHTML = scDetailHTML(); updateScDetail(); }
+/** animate=false ใช้ตอนรีเฟรชอัตโนมัติ เพื่อไม่ให้หน้ากะพริบทุกครั้งที่ดึงข้อมูลใหม่ */
+function renderAdminBody(animate = true) {
+  const body = $('#adminBody');
+  if (!body || !A.data) return;
+  body.classList.toggle('no-anim', !animate);
+  if (A.tab === 'rank') {
+    body.innerHTML = rankTabHTML();
+  } else if (A.tab === 'ballots') {
+    body.innerHTML = ballotsHTML();
+    updateBallots();
+  } else if (A.tab === 'people') {
+    body.innerHTML = peopleHTML();
+    updatePeople();
+  } else {
+    body.innerHTML = settingsHTML();
+  }
   icons();
 }
 
-function scRankHTML() {
-  const d = SC.data;
+function showScoresCardHTML() {
+  const on = !!A.data.config.showScores, closed = !!A.data.config.votingClosed;
+  return `<div class="card p-3.5 flex items-center gap-3">
+      <div class="w-10 h-10 rounded-full grid place-items-center shrink-0 ${on ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-100 text-slate-500'}"><i data-lucide="${on ? 'eye' : 'eye-off'}" class="w-5 h-5"></i></div>
+      <div class="flex-1 min-w-0">
+        <div class="text-sm font-semibold">โชว์ตัวเลขคะแนนบนหน้าประกาศ</div>
+        <div class="text-xs text-slate-500">${on ? 'แสดงอันดับ + คะแนน' : 'แสดงเฉพาะอันดับ'}${closed ? '' : ' · ทุกคนเห็นเมื่อปิดโหวต'}</div>
+      </div>
+      ${switchHTML('adminToggleShow', on, 'โชว์ตัวเลขคะแนนบนหน้าประกาศ')}
+    </div>`;
+}
+
+function rankTabHTML() {
+  const d = A.data;
   const ranked = rankResults(d.results);
   const total = d.totalVotes || 0;
   const photos = d.config.photos || {};
@@ -1351,25 +1372,26 @@ function scRankHTML() {
           </div>`).join('')}
       </div>
     </div>
+    ${showScoresCardHTML()}
   </div>`;
 }
 
-function scDetailHTML() {
+function ballotsHTML() {
   return `<div class="space-y-4 fade-in">
     <div class="flex gap-2">
       <div class="relative flex-1">
         <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
-        <input id="scSearch" type="search" class="input pl-9" placeholder="ค้นหาผู้ลงคะแนน / ผู้สมัคร" value="${esc(SC.search)}" autocomplete="off">
+        <input id="ballotSearch" type="search" class="input pl-9" placeholder="ค้นหาผู้ลงคะแนน / ผู้สมัคร" value="${esc(A.search)}" autocomplete="off">
       </div>
-      <button data-act="scExport" class="btn btn-primary shrink-0 py-2.5"><i data-lucide="download" class="w-4 h-4"></i>CSV</button>
+      <button data-act="exportCsv" class="btn btn-primary shrink-0 py-2.5"><i data-lucide="download" class="w-4 h-4"></i>CSV</button>
     </div>
     <div class="flex items-center justify-between gap-3 rounded-2xl bg-amber-50 border border-amber-100 px-3.5 py-2.5">
       <span class="text-xs text-amber-800 flex items-center gap-1.5"><i data-lucide="pencil" class="w-3.5 h-3.5 shrink-0"></i>แตะรายการเพื่อแก้ไขหรือลบ</span>
-      <button data-act="resetVotes" data-ctx="sc" class="shrink-0 inline-flex items-center gap-1.5 text-xs font-medium text-rose-600 bg-white border border-rose-200 rounded-full px-3 h-8 hover:bg-rose-50"><i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>รีเซ็ตผล</button>
+      <button data-act="resetVotes" class="shrink-0 inline-flex items-center gap-1.5 text-xs font-medium text-rose-600 bg-white border border-rose-200 rounded-full px-3 h-8 hover:bg-rose-50"><i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>รีเซ็ตผล</button>
     </div>
     <div class="card overflow-hidden">
       <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
-        <h3 class="text-sm font-semibold">ตารางการลงคะแนน</h3><span id="scCount" class="text-xs text-slate-400 tabular-nums"></span>
+        <h3 class="text-sm font-semibold">ตารางการลงคะแนน</h3><span id="ballotCount" class="text-xs text-slate-400 tabular-nums"></span>
       </div>
       <div class="overflow-x-auto">
         <table class="w-full text-sm">
@@ -1379,25 +1401,25 @@ function scDetailHTML() {
             <th class="text-left font-medium px-2 py-2.5">ผู้ลงคะแนน</th>
             <th class="text-left font-medium pl-2 pr-4 py-2.5">โหวตให้</th>
           </tr></thead>
-          <tbody id="scTbody" class="divide-y divide-slate-100"></tbody>
+          <tbody id="ballotTbody" class="divide-y divide-slate-100"></tbody>
         </table>
       </div>
     </div>
-    <div class="card p-4" id="scDetect"></div>
-    <div class="card p-4" id="scPending"></div>
+    <div class="card p-4" id="adminDetect"></div>
+    <div class="card p-4" id="adminPending"></div>
   </div>`;
 }
 
-function updateScDetail() {
-  if (!$('#scTbody') || !SC.data) return;
-  const d = SC.data;
-  const q = normalizeName(SC.search);
+function updateBallots() {
+  if (!$('#ballotTbody') || !A.data) return;
+  const d = A.data;
+  const q = normalizeName(A.search);
   const all = d.votes.map((v, i) => Object.assign({ n: i + 1 }, v));
   const rows = all.slice().reverse().filter(v => !q || normalizeName(v.voterName).includes(q) || normalizeName(candLabel(v)).includes(q));
-  $('#scCount').textContent = q ? `${rows.length} จาก ${all.length} รายการ` : `${all.length} รายการ`;
+  $('#ballotCount').textContent = q ? `${rows.length} จาก ${all.length} รายการ` : `${all.length} รายการ`;
   const sus = suspicion(d).flags;
-  $('#scDetect').innerHTML = detectHTML(d);
-  $('#scTbody').innerHTML = rows.length ? rows.map(v => `<tr class="hover:bg-slate-50/70 active:bg-slate-100 align-top cursor-pointer" data-act="editVote" data-ctx="sc" data-key="${esc(v.voterKey)}" title="แตะเพื่อแก้ไข/ลบ">
+  $('#adminDetect').innerHTML = detectHTML(d);
+  $('#ballotTbody').innerHTML = rows.length ? rows.map(v => `<tr class="hover:bg-slate-50/70 active:bg-slate-100 align-top cursor-pointer" data-act="editVote" data-key="${esc(v.voterKey)}" title="แตะเพื่อแก้ไข/ลบ">
       <td class="pl-4 pr-1 py-2.5 text-xs text-slate-400 tabular-nums">${v.n}</td>
       <td class="px-2 py-2.5 text-xs text-slate-600 tabular-nums whitespace-nowrap">${esc(fmtClock(v.ts))}<div class="text-[10px] text-slate-400">${esc(fmtDay(v.ts))}</div></td>
       <td class="px-2 py-2.5"><div class="font-medium leading-snug">${esc(v.voterName)}</div>${v.voterType === 'manual' ? '<span class="badge bg-amber-50 text-amber-700 border border-amber-200 mt-1">พิมพ์ชื่อเอง</span>' : ''}${flagBadge(sus[v.voterKey])}</td>
@@ -1405,179 +1427,10 @@ function updateScDetail() {
     </tr>`).join('')
     : `<tr><td colspan="4" class="py-10 text-center text-sm text-slate-400">${all.length ? 'ไม่พบรายการที่ค้นหา' : 'ยังไม่มีการลงคะแนน'}</td></tr>`;
   const st = stats(d);
-  $('#scPending').innerHTML = `
+  $('#adminPending').innerHTML = `
     <div class="flex items-center justify-between mb-3"><h3 class="text-sm font-semibold">ผู้มีสิทธิ์ที่ยังไม่ลงคะแนน</h3><span class="text-xs text-slate-400 tabular-nums">${st.pending.length} / ${st.total} นาย</span></div>
     ${st.pending.length ? `<div class="flex flex-wrap gap-1.5">${st.pending.map(v => `<span class="text-xs px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">${esc(v.name)}</span>`).join('')}</div>`
       : `<div class="text-sm text-emerald-700 flex items-center gap-2"><i data-lucide="party-popper" class="w-4 h-4"></i>ลงคะแนนครบทุกคนแล้ว</div>`}`;
-  icons();
-}
-
-/* =====================================================================
- *  Hidden admin (แตะโล่ 5 ครั้ง / Ctrl+Shift+A + PIN)
- * ===================================================================== */
-function openAdminPrompt() {
-  if (A.open || $('#pinInput')) return;
-  showModal({
-    html: `
-      <div class="text-center">
-        <div class="mx-auto w-12 h-12 rounded-2xl bg-navy text-white grid place-items-center"><i data-lucide="key-round" class="w-5 h-5"></i></div>
-        <h3 class="mt-3 text-lg font-semibold tracking-tight">กรอกรหัส PIN</h3>
-      </div>
-      <form id="pinForm" class="mt-4" autocomplete="off">
-        <input id="pinInput" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off" aria-label="รหัส PIN"
-          class="w-full text-center text-2xl tracking-[.6em] py-3 rounded-xl border border-slate-200 focus:outline-none focus:border-slate-400 focus:ring-4 focus:ring-slate-100">
-        <p id="pinErr" class="text-center text-sm text-rose-600 mt-2 min-h-[1.25rem]"></p>
-        <div class="grid grid-cols-2 gap-2 mt-1">
-          <button type="button" data-m="cancel" class="btn btn-secondary">ยกเลิก</button>
-          <button type="submit" class="btn btn-primary">เข้าสู่ระบบ</button>
-        </div>
-      </form>`,
-    onMount(root) {
-      const inp = $('#pinInput');
-      setTimeout(() => inp.focus(), 60);
-      $('[data-m=cancel]', root).onclick = closeModal;
-      $('#pinForm').onsubmit = async ev => {
-        ev.preventDefault();
-        const pin = inp.value.trim();
-        if (!pin) return;
-        const btn = $('button[type=submit]', root);
-        setBusy(btn, true);
-        try {
-          const res = await api({ action: 'admin', op: 'login', pin });
-          A.pin = pin; A.data = res; A.lastSync = new Date();
-          closeModal(); openAdmin();
-        } catch (err) {
-          $('#pinErr').textContent = err.message; inp.value = ''; inp.focus(); setBusy(btn, false);
-        }
-      };
-    }
-  });
-}
-
-function openAdmin() {
-  A.open = true; A.tab = 'results'; A.search = ''; A.peopleSearch = '';
-  document.body.style.overflow = 'hidden';
-  renderAdmin();
-  clearInterval(A.timer);
-  A.timer = setInterval(() => { if (!document.hidden) refreshAdmin(true); }, POLL_ADMIN_MS);
-}
-function closeAdmin() {
-  clearInterval(A.timer);
-  if (charts.adminChart) { charts.adminChart.destroy(); delete charts.adminChart; }
-  A.open = false; A.pin = null; A.data = null;
-  $('#adminRoot').innerHTML = '';
-  if (!SC.open) document.body.style.overflow = '';
-  loadStatus();
-}
-async function refreshAdmin(silent) {
-  if (!A.open) return;
-  try {
-    const res = await api({ action: 'admin', op: 'data', pin: A.pin });
-    if (!A.open) return;
-    A.data = res; A.lastSync = new Date();
-    renderAdminTop();
-    if (A.tab === 'results') updateAdminResults();
-    else if (A.tab === 'ballots') updateBallots();
-    else if (A.tab === 'people') updatePeople();
-    if (!silent) toast('อัปเดตข้อมูลล่าสุดแล้ว', 'success');
-  } catch (err) {
-    if (err.code === 'BAD_PIN' || err.code === 'LOCKED') { toast('รหัส PIN ถูกเปลี่ยน กรุณาเข้าสู่ระบบใหม่', 'error'); closeAdmin(); }
-    else if (!silent) toast(err.message, 'error');
-  }
-}
-async function adminCall(payload) {
-  const res = await api(Object.assign({ action: 'admin', pin: A.pin }, payload));
-  A.data = res; A.lastSync = new Date();
-  return res;
-}
-
-function renderAdmin() {
-  const tabs = [['results', 'chart-no-axes-column', 'ผลคะแนน'], ['ballots', 'list-checks', 'ใครโหวตใคร'], ['people', 'users-round', 'รายชื่อ'], ['settings', 'settings-2', 'ตั้งค่า']];
-  $('#adminRoot').innerHTML = `
-  <div class="fixed inset-0 z-40 bg-slate-50 overflow-y-auto fade-in" id="adminScroll">
-    <header class="sticky top-0 z-10 bg-navy text-white">
-      <div class="max-w-3xl mx-auto px-4 h-14 flex items-center gap-3">
-        <div class="w-9 h-9 rounded-xl bg-white/10 grid place-items-center shrink-0"><i data-lucide="layout-dashboard" class="w-5 h-5"></i></div>
-        <div class="leading-tight min-w-0"><div class="text-[15px] font-semibold">แผงควบคุมผู้ดูแล</div><div id="adminSync" class="text-[11px] text-slate-300 truncate"></div></div>
-        <button data-act="adminRefresh" class="ml-auto w-9 h-9 rounded-xl hover:bg-white/10 grid place-items-center" aria-label="รีเฟรช"><i data-lucide="refresh-cw" class="w-4 h-4"></i></button>
-        <button data-act="adminClose" class="w-9 h-9 rounded-xl hover:bg-white/10 grid place-items-center" aria-label="ออกจากหลังบ้าน"><i data-lucide="log-out" class="w-4 h-4"></i></button>
-      </div>
-    </header>
-    <div class="max-w-3xl mx-auto px-4 py-4 pb-16 space-y-4">
-      <div id="adminTop"></div>
-      <div class="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-slate-200/70" role="tablist">
-        ${tabs.map(([k, ic, label]) => `<button role="tab" aria-selected="${A.tab === k}" data-act="adminTab" data-tab="${k}"
-          class="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 py-2 sm:py-2.5 px-1 rounded-xl text-[12px] sm:text-[13px] font-medium transition min-w-0 ${A.tab === k ? 'bg-white text-navy shadow-sm' : 'text-slate-500 hover:text-slate-700'}">
-          <i data-lucide="${ic}" class="w-4 h-4 shrink-0"></i><span class="truncate max-w-full">${label}</span></button>`).join('')}
-      </div>
-      <div id="adminBody"></div>
-    </div>
-  </div>`;
-  renderAdminTop();
-  renderAdminBody();
-  icons();
-}
-
-function renderAdminTop() {
-  if (!A.data || !$('#adminTop')) return;
-  const closed = !!A.data.config.votingClosed;
-  const d = stats(A.data);
-  const sync = $('#adminSync');
-  if (sync) sync.textContent = `อัปเดต ${A.lastSync ? A.lastSync.toLocaleTimeString('th-TH') : '-'} · ${isRemote() ? 'Google Sheets' : 'โหมดทดสอบ (localStorage)'}`;
-  $('#adminTop').innerHTML = `
-    <div class="card p-4 flex items-center gap-3.5">
-      <div class="w-11 h-11 rounded-xl grid place-items-center shrink-0 ${closed ? 'bg-rose-50 text-rose-600' : 'bg-emerald-50 text-emerald-600'}"><i data-lucide="${closed ? 'lock' : 'lock-open'}" class="w-5 h-5"></i></div>
-      <div class="flex-1 min-w-0">
-        <div class="text-xs text-slate-500">สถานะการลงคะแนน</div>
-        <div class="font-semibold">${closed ? 'ปิดโหวตแล้ว · แสดงหน้าประกาศผล' : 'เปิดโหวตอยู่'}</div>
-        <div class="text-xs text-slate-500 tabular-nums">ผู้มีสิทธิ์โหวตแล้ว ${d.votedEligible}/${d.total} · รวม ${A.data.totalVotes} คะแนน</div>
-      </div>
-      <button data-act="adminToggleVoting" class="btn ${closed ? 'btn-success' : 'btn-danger'} px-4 py-2.5 shrink-0">
-        <i data-lucide="${closed ? 'lock-open' : 'lock'}" class="w-4 h-4"></i>${closed ? 'เปิดโหวต' : 'ปิดโหวต'}</button>
-    </div>`;
-  icons();
-}
-
-function renderAdminBody() {
-  const body = $('#adminBody');
-  if (A.tab === 'results') {
-    body.innerHTML = `<div class="space-y-4 fade-in">
-      <div id="adminTiles" class="grid grid-cols-3 gap-2"></div>
-      <div class="card p-4">
-        <div class="flex items-center justify-between mb-2">
-          <h3 class="text-sm font-semibold">คะแนนเรียลไทม์</h3>
-          <span class="badge bg-rose-50 text-rose-600 border border-rose-100"><span class="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse"></span>LIVE</span>
-        </div>
-        ${chartBoxHTML('adminChart', CANDIDATES.length)}
-      </div>
-      <div class="card overflow-hidden"><div id="adminRankTable"></div></div>
-    </div>`;
-    updateAdminResults();
-  } else if (A.tab === 'ballots') {
-    body.innerHTML = `<div class="space-y-4 fade-in">
-      <div class="flex gap-2">
-        <div class="relative flex-1">
-          <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
-          <input id="ballotSearch" type="search" class="input pl-9" placeholder="ค้นหาผู้ลงคะแนน / ผู้สมัคร" value="${esc(A.search)}" autocomplete="off">
-        </div>
-        <button data-act="exportCsv" class="btn btn-primary shrink-0 py-2.5"><i data-lucide="download" class="w-4 h-4"></i>Export CSV</button>
-      </div>
-      <div class="card overflow-hidden">
-        <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
-          <h3 class="text-sm font-semibold">บันทึกการลงคะแนน</h3><span id="ballotCount" class="text-xs text-slate-400 tabular-nums"></span>
-        </div>
-        <div id="ballotTable" class="divide-y divide-slate-100"></div>
-      </div>
-      <div class="card p-4" id="adminDetect"></div>
-      <div class="card p-4"><div id="adminPending"></div></div>
-    </div>`;
-    updateBallots();
-  } else if (A.tab === 'people') {
-    body.innerHTML = peopleHTML();
-    updatePeople();
-  } else {
-    body.innerHTML = settingsHTML();
-  }
   icons();
 }
 
@@ -1771,25 +1624,6 @@ function openVoterEditor(key) {
   });
 }
 
-function updateAdminResults() {
-  if (!$('#adminTiles')) return;
-  const ranked = rankResults(A.data.results);
-  const total = A.data.totalVotes;
-  const d = stats(A.data);
-  $('#adminTiles').innerHTML = tileHTML('คะแนนทั้งหมด', total) + tileHTML('ผู้มีสิทธิ์โหวตแล้ว', `${d.votedEligible}/${d.total}`) + tileHTML('นอกรายชื่อ', d.extra);
-  $('#adminRankTable').innerHTML = `<table class="w-full text-sm">
-    <thead><tr class="text-[11px] text-slate-500 bg-slate-50/80">
-      <th class="text-left font-medium px-4 py-2.5 w-14">อันดับ</th><th class="text-left font-medium py-2.5">ผู้สมัคร</th>
-      <th class="text-right font-medium py-2.5 w-16">คะแนน</th><th class="text-right font-medium px-4 py-2.5 w-16">%</th></tr></thead>
-    <tbody class="divide-y divide-slate-100">${ranked.map(r => `<tr>
-      <td class="px-4 py-2.5 font-semibold tabular-nums ${r.rank === 1 && r.count > 0 ? 'text-navy' : 'text-slate-400'}">${r.rank}</td>
-      <td class="py-2.5"><div class="flex items-center gap-2.5 min-w-0"><div class="w-8 h-8 rounded-full overflow-hidden shrink-0">${photoHTML(r.c, A.data.config.photos, 'w-full h-full rounded-full', 'text-[10px]')}</div>
-        <div class="min-w-0"><div class="text-[11px] text-slate-400">หมายเลข ${r.c.no}</div><div class="truncate">${esc(fullName(r.c))}</div></div></div></td>
-      <td class="py-2.5 text-right font-semibold tabular-nums">${r.count}</td>
-      <td class="px-4 py-2.5 text-right text-slate-500 tabular-nums">${pct1(r.count, total)}</td></tr>`).join('')}</tbody></table>`;
-  renderBarChart('adminChart', ranked, total);
-}
-
 function candLabel(v) {
   const c = CANDIDATES.find(x => x.id === v.candidateId);
   return c ? `หมายเลข ${c.no} · ${fullName(c)}` : v.candidateName;
@@ -1799,32 +1633,6 @@ function candCellHTML(v) {
   if (!c) return `<div class="text-slate-700 leading-snug">${esc(v.candidateName)}</div>`;
   return `<div class="text-[11px] text-slate-400">หมายเลข ${c.no}</div><div class="text-slate-800 font-medium leading-snug"><span class="text-[11px] font-normal text-slate-400">${esc(c.rank)}</span> ${esc(shortName(c))}</div>`;
 }
-function updateBallots() {
-  if (!$('#ballotTable')) return;
-  const q = normalizeName(A.search);
-  const all = A.data.votes.map((v, i) => Object.assign({ n: i + 1 }, v));
-  const rows = all.slice().reverse().filter(v => !q || normalizeName(v.voterName).includes(q) || normalizeName(candLabel(v)).includes(q));
-  $('#ballotCount').textContent = q ? `${rows.length} จาก ${all.length} รายการ` : `${all.length} รายการ`;
-  const sus = suspicion(A.data).flags;
-  $('#adminDetect').innerHTML = detectHTML(A.data);
-  $('#ballotTable').innerHTML = rows.length ? rows.map(v => `
-    <div class="flex items-start gap-3 px-4 py-3 cursor-pointer hover:bg-slate-50 active:bg-slate-100" data-act="editVote" data-ctx="admin" data-key="${esc(v.voterKey)}" title="แตะเพื่อแก้ไข/ลบ">
-      <div class="w-6 text-xs text-slate-400 tabular-nums pt-0.5">${v.n}</div>
-      <div class="flex-1 min-w-0">
-        <div class="flex items-center gap-2 min-w-0"><span class="text-sm font-medium truncate">${esc(v.voterName)}</span>${v.voterType === 'manual' ? '<span class="badge bg-amber-50 text-amber-700 border border-amber-200">พิมพ์ชื่อเอง</span>' : ''}</div>${flagBadge(sus[v.voterKey])}
-        <div class="text-sm text-slate-600 mt-0.5 flex items-center gap-1.5 min-w-0"><i data-lucide="arrow-right" class="w-3.5 h-3.5 text-slate-400 shrink-0"></i><span class="truncate">${esc(candLabel(v))}</span></div>
-      </div>
-      <div class="text-[11px] text-slate-400 tabular-nums text-right whitespace-nowrap pt-0.5">${esc(fmtTime(v.ts))}</div>
-    </div>`).join('')
-    : `<div class="py-10 text-center text-sm text-slate-400">${all.length ? 'ไม่พบรายการที่ค้นหา' : 'ยังไม่มีการลงคะแนน'}</div>`;
-  const d = stats(A.data);
-  $('#adminPending').innerHTML = `
-    <div class="flex items-center justify-between mb-3"><h3 class="text-sm font-semibold">ผู้มีสิทธิ์ที่ยังไม่ลงคะแนน</h3><span class="text-xs text-slate-400 tabular-nums">${d.pending.length} / ${d.total} นาย</span></div>
-    ${d.pending.length ? `<div class="flex flex-wrap gap-1.5">${d.pending.map(v => `<span class="text-xs px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">${esc(v.name)}</span>`).join('')}</div>`
-      : `<div class="text-sm text-emerald-700 flex items-center gap-2"><i data-lucide="party-popper" class="w-4 h-4"></i>ลงคะแนนครบทุกคนแล้ว</div>`}`;
-  icons();
-}
-
 /* ---------------- ตรวจจับการโหวตแกล้ง ----------------
  * แดง  : รหัสเครื่องเดียวกันโหวตหลายชื่อ (เกิดได้เมื่อปิด "1 เครื่อง 1 คะแนน")
  * เหลือง: ลายนิ้วมือเครื่อง + IP ตรงกัน (อาจเป็นเครื่องเดียวกันที่ล้างข้อมูลเบราว์เซอร์ หรือมือถือรุ่นเดียวกันใน Wi-Fi เดียวกัน)
@@ -1870,15 +1678,11 @@ function detectHTML(d) {
   return head + `<ul class="space-y-2">${groupRows}${alertRows}</ul>`;
 }
 
-/* ---------------- แก้ไข / ลบ / รีเซ็ตคะแนน (ใช้ได้ทั้งหน้าดูคะแนนและหลังบ้าน) ---------------- */
+/* ---------------- แก้ไข / ลบ / รีเซ็ตคะแนน ---------------- */
 const voteCtx = {
-  data: ctx => ctx === 'admin' ? A.data : SC.data,
-  call: (ctx, p) => ctx === 'admin' ? adminCall(p) : scoresCall(p),
-  refresh(ctx) {
-    if (ctx === 'admin') { renderAdminTop(); if (A.tab === 'ballots') updateBallots(); else if (A.tab === 'results') updateAdminResults(); else if (A.tab === 'people') updatePeople(); }
-    else { renderScTop(); if (SC.tab === 'rank') renderScBody(); else updateScDetail(); }
-    loadStatus(true);
-  }
+  data: () => A.data,
+  call: (ctx, p) => adminCall(p),
+  refresh() { updateAdminViews(); loadStatus(true); }
 };
 
 function openVoteEditor(ctx, key) {
@@ -1997,32 +1801,32 @@ function sectionHead(icon, title, desc) {
 function settingsHTML() {
   const cfg = A.data.config;
   const url = localStorage.getItem(LS_KEYS.url) || '';
+  const row = (label, sw, hint) => `<div class="flex items-center justify-between gap-3 py-3">
+      <div class="min-w-0"><div class="text-sm">${label}</div>${hint ? `<div class="text-xs text-slate-500 mt-0.5 leading-relaxed">${hint}</div>` : ''}</div>${sw}</div>`;
   return `<div class="space-y-4 fade-in">
-    <div class="card p-4">
-      ${sectionHead('user-round-x', 'การโหวตตนเอง', 'ค่าเริ่มต้น: ไม่อนุญาตให้ผู้สมัครลงคะแนนให้ตนเอง')}
-      <div class="flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-3.5 py-3">
-        <span class="text-sm">อนุญาตให้โหวตตนเอง</span>${switchHTML('adminToggleSelf', !!cfg.allowSelfVote, 'อนุญาตให้โหวตตนเอง')}
-      </div>
+    <div class="card px-4 py-1 divide-y divide-slate-100">
+      ${row('โชว์ตัวเลขคะแนนบนหน้าประกาศ', switchHTML('adminToggleShow', !!cfg.showScores, 'โชว์ตัวเลขคะแนนบนหน้าประกาศ'), 'ปิดไว้ = หน้าประกาศผลแสดงเฉพาะอันดับ')}
+      ${row('1 เครื่อง 1 คะแนน', switchHTML('adminToggleDevice', cfg.oneVotePerDevice !== false, '1 เครื่อง 1 คะแนน'), 'กันโหวตแกล้ง · ปิดชั่วคราวได้เมื่อทดสอบหลายชื่อจากเครื่องเดียว')}
+      ${row('อนุญาตให้โหวตตนเอง', switchHTML('adminToggleSelf', !!cfg.allowSelfVote, 'อนุญาตให้โหวตตนเอง'), 'ค่าเริ่มต้น: ไม่อนุญาต')}
     </div>
 
     <div class="card p-4">
-      ${sectionHead('smartphone', 'กันโหวตแกล้ง', 'เปิดไว้: โทรศัพท์ 1 เครื่องโหวตได้ 1 ครั้ง · ปิดชั่วคราวได้เมื่อต้องการทดสอบหลายชื่อจากเครื่องเดียว')}
-      <div class="flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-3.5 py-3">
-        <span class="text-sm">1 เครื่อง 1 คะแนน</span>${switchHTML('adminToggleDevice', cfg.oneVotePerDevice !== false, '1 เครื่อง 1 คะแนน')}
-      </div>
-    </div>
-
-    <div class="card p-4">
-      ${sectionHead('key-round', 'เปลี่ยนรหัส PIN', 'ตัวเลข 4–8 หลัก (เก็บในชีต Config)')}
+      ${sectionHead('key-round', 'เปลี่ยนรหัสผ่านผู้ดูแล', 'ใช้รหัสเดียวนี้เข้าปุ่ม "ตั้งค่า" · อย่างน้อย 4 ตัวอักษร')}
       <div class="grid grid-cols-2 gap-2">
-        <input id="newPin" type="password" inputmode="numeric" maxlength="8" class="input" placeholder="PIN ใหม่" autocomplete="new-password">
-        <input id="newPin2" type="password" inputmode="numeric" maxlength="8" class="input" placeholder="ยืนยัน PIN" autocomplete="new-password">
+        <input id="newPw" type="password" maxlength="64" class="input" placeholder="รหัสผ่านใหม่" autocomplete="new-password" autocapitalize="off" spellcheck="false">
+        <input id="newPw2" type="password" maxlength="64" class="input" placeholder="พิมพ์อีกครั้ง" autocomplete="new-password" autocapitalize="off" spellcheck="false">
       </div>
-      <button data-act="adminSavePin" class="btn btn-primary w-full mt-2 py-2.5">บันทึก PIN ใหม่</button>
+      <button data-act="adminSavePassword" class="btn btn-primary w-full mt-2 py-2.5">บันทึกรหัสผ่านใหม่</button>
     </div>
 
-    <div class="card p-4">
-      ${sectionHead('plug-zap', 'Google Apps Script URL', 'ค่าที่บันทึกตรงนี้ใช้เฉพาะอุปกรณ์นี้ — เพื่อให้ผู้โหวตทุกคนเชื่อมต่อ ต้องแก้ค่า <code class="text-[11px] bg-slate-100 px-1 rounded">DEFAULT_GAS_URL</code> ใน index.html')}
+    <div class="card p-4 border-rose-200">
+      ${sectionHead('trash-2', 'ล้างคะแนนทั้งหมด', 'ใช้หลังทดสอบระบบ — ทุกคนโหวตใหม่ได้ (Google Sheets จะสำรองชีต Votes ไว้ก่อนล้างทุกครั้ง)')}
+      <button data-act="adminClear" class="btn btn-danger w-full py-2.5"><i data-lucide="trash-2" class="w-4 h-4"></i>ล้างคะแนนทั้งหมด</button>
+    </div>
+
+    <details class="card p-4 group">
+      <summary class="flex items-center gap-2 text-sm font-semibold cursor-pointer list-none"><i data-lucide="plug-zap" class="w-4 h-4 text-slate-500"></i>ขั้นสูง: การเชื่อมต่อ Google Sheets<i data-lucide="chevron-down" class="w-4 h-4 ml-auto text-slate-400 transition group-open:rotate-180"></i></summary>
+      <p class="text-xs text-slate-500 mt-2 mb-3 leading-relaxed">ค่าที่บันทึกตรงนี้ใช้เฉพาะอุปกรณ์นี้ — เพื่อให้ผู้โหวตทุกคนเชื่อมต่อ ต้องแก้ค่า <code class="text-[11px] bg-slate-100 px-1 rounded">DEFAULT_GAS_URL</code> ใน index.html</p>
       <div class="text-xs mb-2 flex items-center gap-1.5 ${isRemote() ? 'text-emerald-700' : 'text-amber-700'}">
         <i data-lucide="${isRemote() ? 'cloud' : 'hard-drive'}" class="w-3.5 h-3.5"></i>
         ${isRemote() ? `เชื่อมต่อ: ${url ? 'URL ที่ตั้งในเครื่องนี้' : 'DEFAULT_GAS_URL ใน index.html'}` : 'ยังไม่เชื่อมต่อ — โหมดทดสอบ (localStorage)'}
@@ -2033,44 +1837,39 @@ function settingsHTML() {
         <button data-act="adminSaveUrl" class="btn btn-primary py-2.5"><i data-lucide="save" class="w-4 h-4"></i>บันทึก</button>
         <button data-act="adminClearUrl" class="btn btn-secondary py-2.5" ${url ? '' : 'disabled'}><i data-lucide="rotate-ccw" class="w-4 h-4"></i>ล้าง</button>
       </div>
-    </div>
-
-    <div class="card p-4">
-      ${sectionHead('image', 'รูปภาพผู้สมัคร', 'ย้ายไปอยู่ในแท็บ <b>รายชื่อ</b> แล้ว — แตะชื่อผู้สมัครเพื่อเปลี่ยนรูป ชื่อ หรือหมายเลข')}
-      <button data-act="adminTab" data-tab="people" class="btn btn-secondary w-full py-2.5"><i data-lucide="users-round" class="w-4 h-4"></i>ไปที่แท็บรายชื่อ</button>
-    </div>
-
-    <div class="card p-4 border-rose-200">
-      ${sectionHead('trash-2', 'ล้างข้อมูลทดสอบ', 'ลบคะแนนทั้งหมดเพื่อเริ่มใหม่ (โหมด Google Sheets จะสำรองชีต Votes ไว้ก่อนล้างทุกครั้ง)')}
-      <button data-act="adminClear" class="btn btn-danger w-full py-2.5"><i data-lucide="trash-2" class="w-4 h-4"></i>ล้างคะแนนทั้งหมด</button>
-    </div>
+    </details>
   </div>`;
 }
 
 Object.assign(ACTIONS, {
-  /* ---- ดูคะแนน ---- */
-  openScoresPrompt() { openScoresPrompt(); },
-  editVote(el) { openVoteEditor(el.dataset.ctx, el.dataset.key); },
-  resetVotes(el) { openResetVotes(el.dataset.ctx); },
-  scClose() { closeScores(); },
-  scRefresh(el) { const s = el.querySelector('svg'); if (s) s.classList.add('spin'); refreshScores(false).finally(() => { const t = el.querySelector('svg'); if (t) t.classList.remove('spin'); }); },
-  scTab(el) { SC.tab = el.dataset.tab; renderScores(); },
-  scExport() { exportCsv(SC.data.votes); },
-  async scToggleShow(el) {
-    const next = !SC.data.config.showScores;
+  /* ---- ตั้งค่า / ผู้ดูแล ---- */
+  openAdminPrompt() { openAdminPrompt(); },
+  editVote(el) { openVoteEditor('admin', el.dataset.key); },
+  resetVotes() { openResetVotes('admin'); },
+  async adminToggleShow(el) {
+    const next = !A.data.config.showScores;
     el.disabled = true;
     try {
-      await scoresCall({ op: 'setShowScores', show: next });
-      renderScTop();
+      await adminCall({ op: 'setConfig', showScores: next });
+      renderAdminBody();
       toast(next ? 'หน้าประกาศผลจะแสดงตัวเลขคะแนน' : 'หน้าประกาศผลจะแสดงเฉพาะอันดับ', 'success');
       loadStatus(true);
     } catch (err) { toast(err.message, 'error'); el.disabled = false; }
   },
-
-  /* ---- หลังบ้าน ---- */
   adminClose() { closeAdmin(); },
   adminRefresh(el) { const s = el.querySelector('svg'); if (s) s.classList.add('spin'); refreshAdmin(false).finally(() => { const t = el.querySelector('svg'); if (t) t.classList.remove('spin'); }); },
-  adminTab(el) { A.tab = el.dataset.tab; renderAdmin(); $('#adminScroll').scrollTop = 0; },
+  adminTab(el) {
+    A.tab = el.dataset.tab;
+    $$('#adminRoot [data-act="adminTab"]').forEach(b => {
+      const on = b.dataset.tab === A.tab;
+      b.setAttribute('aria-selected', on);
+      b.classList.toggle('bg-white', on); b.classList.toggle('text-navy', on); b.classList.toggle('shadow-sm', on);
+      b.classList.toggle('text-slate-500', !on); b.classList.toggle('hover:text-slate-700', !on);
+    });
+    renderAdminBody();
+    const sc = $('#adminScroll'), top = $('#adminTop');
+    if (sc && top && sc.scrollTop > top.offsetTop + top.offsetHeight) sc.scrollTop = top.offsetTop + top.offsetHeight;
+  },
   adminToggleVoting() {
     const closed = !!A.data.config.votingClosed;
     confirmModal({
@@ -2098,12 +1897,12 @@ Object.assign(ACTIONS, {
     try { await adminCall({ op: 'setConfig', oneVotePerDevice: next }); renderAdminBody(); toast(next ? 'เปิด 1 เครื่อง 1 คะแนนแล้ว' : 'ปิด 1 เครื่อง 1 คะแนนแล้ว (โหมดทดสอบ)', 'success'); loadStatus(true); }
     catch (err) { toast(err.message, 'error'); el.disabled = false; }
   },
-  async adminSavePin(el) {
-    const p1 = $('#newPin').value.trim(), p2 = $('#newPin2').value.trim();
-    if (!/^\d{4,8}$/.test(p1)) { toast(MSG.INVALID_PIN, 'error'); return; }
-    if (p1 !== p2) { toast('PIN ทั้งสองช่องไม่ตรงกัน', 'error'); return; }
+  async adminSavePassword(el) {
+    const p1 = $('#newPw').value.trim(), p2 = $('#newPw2').value.trim();
+    if (p1.length < 4 || p1.length > 64) { toast(MSG.INVALID_PASSWORD, 'error'); return; }
+    if (p1 !== p2) { toast('รหัสผ่านทั้งสองช่องไม่ตรงกัน', 'error'); return; }
     setBusy(el, true);
-    try { await adminCall({ op: 'changePin', newPin: p1 }); A.pin = p1; $('#newPin').value = ''; $('#newPin2').value = ''; toast('เปลี่ยนรหัส PIN แล้ว', 'success'); }
+    try { await adminCall({ op: 'changePassword', newPassword: p1 }); A.pw = p1; $('#newPw').value = ''; $('#newPw2').value = ''; toast('เปลี่ยนรหัสผ่านแล้ว — ครั้งต่อไปใช้รหัสใหม่', 'success'); }
     catch (err) { toast(err.message, 'error'); }
     finally { setBusy(el, false); }
   },
@@ -2120,7 +1919,7 @@ Object.assign(ACTIONS, {
     if (url && !/^https:\/\//i.test(url)) { toast('URL ต้องขึ้นต้นด้วย https://', 'error'); return; }
     if (url === gasUrl()) { toast('URL นี้ใช้งานอยู่แล้ว'); return; }
     if (url && url !== DEFAULT_GAS_URL) localStorage.setItem(LS_KEYS.url, url); else localStorage.removeItem(LS_KEYS.url);
-    toast('บันทึก URL แล้ว — กรุณาเข้าสู่หลังบ้านอีกครั้ง', 'success');
+    toast('บันทึก URL แล้ว — กรุณากดตั้งค่าแล้วเข้าสู่ระบบอีกครั้ง', 'success');
     closeAdmin(); renderBadge();
   },
   adminClearUrl() {
@@ -2166,29 +1965,16 @@ document.addEventListener('input', e => {
     renderFooter();
   }
   else if (t.id === 'ballotSearch') { A.search = t.value; updateBallots(); }
-  else if (t.id === 'scSearch') { SC.search = t.value; updateScDetail(); }
   else if (t.id === 'peopleSearch') { A.peopleSearch = t.value; updatePeople(); }
 });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
     const modal = $('#modalRoot');
     if (modal.innerHTML) { if (modal.dataset.dismissible === '1') closeModal(); }
-    else if (SC.open) closeScores();
+    else if (A.open) closeAdmin();
   }
   if (e.key === 'Enter' && e.target.id === 'manualName' && canProceed()) { e.preventDefault(); ACTIONS.next(); }
-  if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.code === 'KeyA' || e.key === 'A' || e.key === 'a')) { e.preventDefault(); openAdminPrompt(); }
 });
-
-// แตะไอคอนโล่ 5 ครั้งติดกัน
-(function () {
-  let taps = [];
-  $('#shieldBtn').addEventListener('click', () => {
-    const now = Date.now();
-    taps = taps.filter(t => now - t < 2500);
-    taps.push(now);
-    if (taps.length >= 5) { taps = []; openAdminPrompt(); }
-  });
-})();
 
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !A.open) loadStatus(true); });
 setInterval(() => { if (!document.hidden && !A.open && S.status) loadStatus(true); }, POLL_VOTER_MS);

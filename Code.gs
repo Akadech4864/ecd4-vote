@@ -3,21 +3,21 @@
  *
  * ฐานข้อมูล: Google Sheets (SPREADSHEET_ID ด้านล่าง) — ชีตทั้งหมดสร้างอัตโนมัติ
  *   - Votes  : บันทึกการลงคะแนน
- *   - Config : votingClosed / allowSelfVote / showScores / adminPin / viewPassword / candidatePhotos
+ *   - Config : votingClosed / allowSelfVote / showScores / viewPassword (รหัสผ่านผู้ดูแล) / oneVotePerDevice / candidatePhotos
  *   - Voters : รายชื่อผู้มีสิทธิ์ลงคะแนน — แก้ที่หลังบ้าน (แท็บรายชื่อ) หรือในชีตได้ทันที (เพิ่มแถว / ลบแถว / ตั้ง Active = FALSE)
  *   - Candidates : ผู้สมัคร (Id, No, Rank, First, Last, Photo) — แก้ที่หลังบ้าน (แท็บรายชื่อ) หรือในชีตได้ทันที
  *
  * API (POST body เป็น JSON แบบ text/plain หรือ GET ?action=status)
  *   สาธารณะ : { action: 'status' }
  *             { action: 'vote', voterName, voterType, candidateId, deviceId, fingerprint, ip, ua }
- *   ดูคะแนน  : { action: 'scores', pw, op?: 'setShowScores' | 'updateVote' | 'deleteVote' | 'clearVotes', ... }  ← รหัสผ่าน = Config.viewPassword
- *   หลังบ้าน : { action: 'admin', pin, op: 'login' | 'data' | 'setConfig' | 'changePin' | 'updateVote' | 'deleteVote' | 'clearVotes', ... }
+ *   ผู้ดูแล  : { action: 'admin', pw, op: 'login' | 'data' | 'setConfig' | 'changePassword' | 'updateVote' | 'deleteVote' | 'clearVotes', ... }
+ *              ← รหัสผ่านเดียว = Config.viewPassword (ปุ่ม "ตั้งค่า" บนหน้าเว็บ)
  *              op รายชื่อ: 'addVoter' {name, group} | 'updateVoter' {key, name, group} | 'deleteVoter' {key}
  *                          'addCandidate' {no, rank, first, last, photo} | 'updateCandidate' {id, ...} | 'deleteCandidate' {id}
  *
  * กันโหวตแกล้ง: 1 เครื่อง (DeviceId) โหวตได้ 1 ครั้ง (Config.oneVotePerDevice) และบันทึกความพยายามโหวตซ้ำลงชีต Log
  *
- * ข้อมูล "ใครโหวตใคร" ส่งออกเฉพาะ action 'scores' / 'admin' ที่รหัสถูกต้องเท่านั้น
+ * ข้อมูล "ใครโหวตใคร" ส่งออกเฉพาะ action 'admin' ที่รหัสผ่านถูกต้องเท่านั้น
  * หน้าสาธารณะได้ผลเมื่อปิดโหวตแล้ว: อันดับ (และตัวเลขคะแนนเฉพาะเมื่อ showScores = true)
  */
 
@@ -38,8 +38,7 @@ var DEFAULT_CONFIG = [
   ['votingClosed', 'false', 'true = ปิดโหวตและแสดงหน้าประกาศผล'],
   ['allowSelfVote', 'false', 'true = อนุญาตให้ผู้สมัครโหวตตนเอง'],
   ['showScores', 'false', 'true = หน้าประกาศผลแสดงตัวเลขคะแนน / false = แสดงเฉพาะอันดับ'],
-  ['adminPin', '4444', 'รหัส PIN หลังบ้าน (ตัวเลข 4–8 หลัก)'],
-  ['viewPassword', DEFAULT_VIEW_PASSWORD, 'รหัสผ่านปุ่ม "ดูคะแนน" (แก้ในช่องนี้ได้โดยตรง)'],
+  ['viewPassword', DEFAULT_VIEW_PASSWORD, 'รหัสผ่านผู้ดูแล — ใช้กับปุ่ม "ตั้งค่า" (เปลี่ยนในแอปหรือแก้ในช่องนี้ได้โดยตรง)'],
   ['candidatePhotos', '{}', 'JSON: รหัสผู้สมัคร → ลิงก์/ID รูปบน Google Drive'],
   ['oneVotePerDevice', 'true', 'true = 1 เครื่องโหวตได้ 1 ครั้ง (ปิดชั่วคราวได้เมื่อต้องการทดสอบ)']
 ];
@@ -115,7 +114,6 @@ function route_(req) {
       case 'status': return publicStatus_();
       case 'vote':   return castVote_(req);
       case 'report': return reportRepeat_(req);
-      case 'scores': return scoresOp_(req);
       case 'admin':  return adminOp_(req);
       default:       return { ok: false, code: 'BAD_ACTION', error: 'ไม่รู้จักคำสั่ง' };
     }
@@ -235,7 +233,6 @@ function getConfig_(sh) {
     votingClosed: toBool_(m.votingClosed),
     allowSelfVote: toBool_(m.allowSelfVote),
     showScores: toBool_(m.showScores),
-    adminPin: String(m.adminPin || '4444').trim(),
     viewPassword: viewPw || DEFAULT_VIEW_PASSWORD,   // ห้ามว่าง: ช่องว่างจะกลับไปใช้ค่าเริ่มต้น
     oneVotePerDevice: String(m.oneVotePerDevice == null ? 'true' : m.oneVotePerDevice).trim().toLowerCase() !== 'false',
     photos: photos
@@ -497,40 +494,8 @@ function readAlerts_(sh) {
   return out;
 }
 
-/* ============================== ดูคะแนน (รหัสผ่าน viewPassword) ============================== */
-
-function scoresOp_(req) {
-  var cache = CacheService.getScriptCache();
-  var fails = Number(cache.get('pwFails') || 0);
-  if (fails >= PIN_MAX_FAILS) return { ok: false, code: 'LOCKED', error: 'ใส่รหัสผ่านผิดหลายครั้ง ระบบล็อกชั่วคราว 5 นาที' };
-
-  var sh = ensureSheets_(getSpreadsheet_());
-  var cfg = getConfig_(sh);
-  if (String(req.pw == null ? '' : req.pw).trim() !== cfg.viewPassword) {
-    cache.put('pwFails', String(fails + 1), PIN_LOCK_SECONDS);
-    Utilities.sleep(500);
-    return { ok: false, code: 'BAD_PW', error: 'รหัสผ่านไม่ถูกต้อง' };
-  }
-
-  if (req.op === 'setShowScores' || VOTE_EDIT_OPS[req.op]) {
-    var lock = LockService.getScriptLock();
-    if (!lock.tryLock(20000)) return { ok: false, code: 'BUSY', error: 'ระบบกำลังทำงาน กรุณาลองใหม่' };
-    try {
-      if (req.op === 'setShowScores') setConfigValue_(sh, 'showScores', req.show ? 'true' : 'false');
-      else {
-        var err = voteEditOp_(sh, req, 'ดูคะแนน');
-        if (err) return err;
-      }
-      SpreadsheetApp.flush();
-    } finally {
-      lock.releaseLock();
-    }
-  }
-  return adminData_(sh);
-}
-
 /* ============================== แก้ไข / ลบ / รีเซ็ตคะแนน ============================== */
-// ใช้ได้ทั้งจากหน้า "ดูคะแนน" (รหัสผ่าน) และหลังบ้าน (PIN) — ทุกครั้งจะบันทึกลงชีต Log
+// ทุกครั้งจะบันทึกลงชีต Log
 
 var VOTE_EDIT_OPS = { deleteVote: true, updateVote: true, clearVotes: true };
 
@@ -592,19 +557,19 @@ function logAction_(sh, by, action, detail) {
   log.appendRow([new Date(), by, action, safeCell_(detail)]);
 }
 
-/* ============================== Admin API (PIN) ============================== */
+/* ============================== ผู้ดูแล (รหัสผ่านเดียว: Config.viewPassword) ============================== */
 
 function adminOp_(req) {
   var cache = CacheService.getScriptCache();
-  var fails = Number(cache.get('pinFails') || 0);
-  if (fails >= PIN_MAX_FAILS) return { ok: false, code: 'LOCKED', error: 'ใส่รหัสผิดหลายครั้ง ระบบล็อกชั่วคราว 5 นาที' };
+  var fails = Number(cache.get('pwFails') || 0);
+  if (fails >= PIN_MAX_FAILS) return { ok: false, code: 'LOCKED', error: 'ใส่รหัสผ่านผิดหลายครั้ง ระบบล็อกชั่วคราว 5 นาที' };
 
   var sh = ensureSheets_(getSpreadsheet_());
   var cfg = getConfig_(sh);
-  if (String(req.pin == null ? '' : req.pin).trim() !== cfg.adminPin) {
-    cache.put('pinFails', String(fails + 1), PIN_LOCK_SECONDS);
+  if (String(req.pw == null ? '' : req.pw).trim() !== cfg.viewPassword) {
+    cache.put('pwFails', String(fails + 1), PIN_LOCK_SECONDS);
     Utilities.sleep(500);
-    return { ok: false, code: 'BAD_PIN', error: 'รหัส PIN ไม่ถูกต้อง' };
+    return { ok: false, code: 'BAD_PW', error: 'รหัสผ่านไม่ถูกต้อง' };
   }
 
   var op = req.op || 'data';
@@ -619,15 +584,16 @@ function adminOp_(req) {
       if ('showScores' in req) setConfigValue_(sh, 'showScores', req.showScores ? 'true' : 'false');
       if ('oneVotePerDevice' in req) setConfigValue_(sh, 'oneVotePerDevice', req.oneVotePerDevice ? 'true' : 'false');
       if (req.photos && typeof req.photos === 'object') setConfigValue_(sh, 'candidatePhotos', JSON.stringify(sanitizePhotos_(sh, req.photos)));
-    } else if (op === 'changePin') {
-      var np = String(req.newPin == null ? '' : req.newPin).trim();
-      if (!/^\d{4,8}$/.test(np)) return { ok: false, code: 'INVALID_PIN', error: 'PIN ต้องเป็นตัวเลข 4–8 หลัก' };
-      setConfigValue_(sh, 'adminPin', np);
+    } else if (op === 'changePassword') {
+      var np = String(req.newPassword == null ? '' : req.newPassword).trim();
+      if (np.length < 4 || np.length > 64) return { ok: false, code: 'INVALID_PASSWORD', error: 'รหัสผ่านต้องยาว 4–64 ตัวอักษร' };
+      setConfigValue_(sh, 'viewPassword', np);
+      logAction_(sh, 'ผู้ดูแล', 'เปลี่ยนรหัสผ่าน', '');
     } else if (VOTE_EDIT_OPS[op]) {
-      var err = voteEditOp_(sh, req, 'หลังบ้าน');
+      var err = voteEditOp_(sh, req, 'ผู้ดูแล');
       if (err) return err;
     } else if (PEOPLE_OPS[op]) {
-      var perr = peopleOp_(sh, req, 'หลังบ้าน');
+      var perr = peopleOp_(sh, req, 'ผู้ดูแล');
       if (perr) return perr;
     } else {
       return { ok: false, code: 'BAD_OP', error: 'ไม่รู้จักคำสั่ง' };
