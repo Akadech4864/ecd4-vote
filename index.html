@@ -298,6 +298,8 @@ const MSG = {
   BAD_PW: 'รหัสผ่านไม่ถูกต้อง',
   INVALID_PASSWORD: 'รหัสผ่านต้องยาว 4–64 ตัวอักษร',
   NOT_FOUND: 'ไม่พบรายการนี้ (อาจถูกลบไปแล้ว) กรุณารีเฟรช',
+  VOTER_HIDDEN: 'ชื่อนี้ถูกปิดสิทธิ์ลงคะแนนชั่วคราว กรุณาติดต่อผู้ดูแล',
+  CAND_HIDDEN: 'ผู้สมัครคนนี้ถูกซ่อนอยู่ — เปิดแสดงในแท็บรายชื่อก่อน',
   BAD_OP: 'ไม่รู้จักคำสั่ง'
 };
 function fail(code) { const e = new Error(MSG[code] || code); e.code = code; throw e; }
@@ -313,14 +315,25 @@ function localAlert(type, detail) {
 }
 /* รายชื่อในโหมดทดสอบ: เริ่มจาก VOTER_GROUPS / DEFAULT_CANDIDATES แล้วเก็บการแก้ไขไว้ใน localStorage */
 function localVoterRows() { return lsGet(LS_KEYS.voters, null) || VOTER_GROUPS.flatMap(g => g.names.map(name => ({ group: g.title, name }))); }
-function localVoters() {
-  const seen = new Set();
-  return localVoterRows().map(r => ({ name: collapseName(r.name), key: voterKey(r.name), group: r.group || 'อื่นๆ' }))
-    .filter(v => v.key && !seen.has(v.key) && seen.add(v.key));
+/** { visible, hidden } — ต้องตรงกับ readVoterLists_ ใน Code.gs */
+function localVoterLists() {
+  const seen = new Set(), out = { visible: [], hidden: [] }, rows = localVoterRows();
+  [false, true].forEach(h => rows.forEach(r => {
+    if (!!r.hidden !== h) return;
+    const v = { name: collapseName(r.name), key: voterKey(r.name), group: r.group || 'อื่นๆ' };
+    if (!v.key || seen.has(v.key)) return;
+    seen.add(v.key);
+    (h ? out.hidden : out.visible).push(v);
+  }));
+  return out;
 }
+function localVoters() { return localVoterLists().visible; }
+/** ผู้สมัครทั้งหมดรวมคนที่ซ่อน (hidden: true) */
 function localCands() { return (lsGet(LS_KEYS.cands, null) || DEFAULT_CANDIDATES).slice().sort((a, b) => a.no - b.no); }
+const localShownCands = () => localCands().filter(c => !c.hidden);
+const candOut = c => ({ id: c.id, no: c.no, rank: c.rank, first: c.first, last: c.last, photo: c.photo || '' });
 const localCand = id => localCands().find(c => c.id === id);
-function tally(votes) { return localCands().map(c => ({ id: c.id, count: votes.filter(v => v.candidateId === c.id).length })); }
+function tally(votes) { return localShownCands().map(c => ({ id: c.id, count: votes.filter(v => v.candidateId === c.id).length })); }
 function rankOut(votes, withCounts) {
   const rows = tally(votes);
   rows.sort((a, b) => b.count - a.count);
@@ -339,15 +352,17 @@ function sanitizePhotos(obj) {
 function localStatus() {
   const cfg = localCfg(), votes = lsGet(LS_KEYS.votes, []);
   const out = { ok: true, votingClosed: !!cfg.votingClosed, allowSelfVote: !!cfg.allowSelfVote, showScores: !!cfg.showScores,
-    oneVotePerDevice: cfg.oneVotePerDevice !== false, photos: cfg.photos || {}, candidates: localCands(), voters: localVoters(), votedKeys: votes.map(v => v.voterKey).sort(), totalVotes: votes.length,
+    oneVotePerDevice: cfg.oneVotePerDevice !== false, photos: cfg.photos || {}, candidates: localShownCands().map(candOut), voters: localVoters(), votedKeys: votes.map(v => v.voterKey).sort(), totalVotes: votes.length,
     serverTime: new Date().toISOString() };
   if (cfg.votingClosed) out.results = rankOut(votes, !!cfg.showScores);
   return out;
 }
 function localAdminData() {
-  const cfg = localCfg(), votes = lsGet(LS_KEYS.votes, []);
+  const cfg = localCfg(), votes = lsGet(LS_KEYS.votes, []), vl = localVoterLists();
   return { ok: true, config: { votingClosed: !!cfg.votingClosed, allowSelfVote: !!cfg.allowSelfVote, showScores: !!cfg.showScores, oneVotePerDevice: cfg.oneVotePerDevice !== false, photos: cfg.photos || {} },
-    candidates: localCands(), voters: localVoters(), votes, alerts: lsGet(LS_KEYS.log, []), results: tally(votes), votedKeys: votes.map(v => v.voterKey), totalVotes: votes.length, serverTime: new Date().toISOString() };
+    candidates: localShownCands().map(candOut),
+    hiddenCandidates: localCands().filter(c => c.hidden).map(c => Object.assign(candOut(c), { count: votes.filter(v => v.candidateId === c.id).length })),
+    voters: vl.visible, hiddenVoters: vl.hidden, votes, alerts: lsGet(LS_KEYS.log, []), results: tally(votes), votedKeys: votes.map(v => v.voterKey), totalVotes: votes.length, serverTime: new Date().toISOString() };
 }
 async function localHandle(p) {
   await new Promise(r => setTimeout(r, 180));
@@ -362,10 +377,11 @@ async function localHandle(p) {
     const name = collapseName(p.voterName);
     if (name.length < 4 || name.length > 120) fail('INVALID_NAME');
     const cand = localCand(p.candidateId);
-    if (!cand) fail('INVALID_CANDIDATE');
+    if (!cand || cand.hidden) fail('INVALID_CANDIDATE');
     const cfg = localCfg();
     if (cfg.votingClosed) fail('CLOSED');
     const key = voterKey(name);
+    if (localVoterLists().hidden.some(v => v.key === key)) fail('VOTER_HIDDEN');
     if (!cfg.allowSelfVote && key === candKey(cand)) fail('SELF_VOTE');
     const votes = lsGet(LS_KEYS.votes, []);
     const dev = { deviceId: String(p.deviceId || ''), fingerprint: String(p.fingerprint || ''), ip: String(p.ip || ''), ua: String(p.ua || '').slice(0, 300) };
@@ -419,13 +435,15 @@ function localVoteEdit(p, cfg) {
   else {
     const cand = localCand(p.candidateId);
     if (!cand) fail('INVALID_CANDIDATE');
+    if (votes[i].candidateId === cand.id) return;
+    if (cand.hidden) fail('CAND_HIDDEN');
     if (!cfg.allowSelfVote && votes[i].voterKey === candKey(cand)) fail('SELF_VOTE');
     Object.assign(votes[i], { candidateId: cand.id, candidateName: fullName(cand) });
   }
   lsSet(LS_KEYS.votes, votes);
 }
 /* เพิ่ม / แก้ไข / ลบ รายชื่อ — ต้องตรงกับ peopleOp_ ใน Code.gs */
-const PEOPLE_OPS = ['addVoter', 'updateVoter', 'deleteVoter', 'addCandidate', 'updateCandidate', 'deleteCandidate'];
+const PEOPLE_OPS = ['addVoter', 'updateVoter', 'deleteVoter', 'setVoterHidden', 'addCandidate', 'updateCandidate', 'deleteCandidate', 'setCandidateHidden'];
 function errWith(code, msg) { const e = new Error(msg); e.code = code; throw e; }
 function cleanPhoto(v) {
   v = String(v == null ? '' : v).trim();
@@ -434,26 +452,30 @@ function cleanPhoto(v) {
 }
 function localPeopleOp(p, cfg) {
   const votes = lsGet(LS_KEYS.votes, []);
-  if (p.op.endsWith('Voter')) {
+  if (p.op.endsWith('Voter') || p.op === 'setVoterHidden') {
     const rows = localVoterRows();
     const idx = k => rows.findIndex(r => voterKey(r.name) === k);
     if (p.op === 'deleteVoter') {
       const i = idx(String(p.key || ''));
       if (i < 0) fail('NOT_FOUND');
       rows.splice(i, 1);
+    } else if (p.op === 'setVoterHidden') {
+      const k = String(p.key || '');
+      if (idx(k) < 0) fail('NOT_FOUND');
+      rows.forEach(r => { if (voterKey(r.name) === k) r.hidden = !!p.hidden; });
     } else {
       const name = collapseName(p.name), group = collapseName(p.group).slice(0, 120) || 'อื่นๆ';
       if (name.length < 4 || name.length > 120) errWith('INVALID_NAME', 'กรุณาระบุชื่อพร้อมยศ อย่างน้อย 4 ตัวอักษร');
       const key = voterKey(name);
       if (p.op === 'addVoter') {
-        if (idx(key) >= 0) errWith('DUPLICATE', 'มีชื่อนี้ในรายชื่อแล้ว');
+        if (idx(key) >= 0) errWith('DUPLICATE', rows[idx(key)].hidden ? 'มีชื่อนี้อยู่แล้วแต่ถูกซ่อนไว้ — กดรูปตาที่ชื่อนั้นเพื่อแสดง' : 'มีชื่อนี้ในรายชื่อแล้ว');
         rows.push({ group, name });
       } else {
         const oldKey = String(p.key || ''), i = idx(oldKey);
         if (i < 0) fail('NOT_FOUND');
         if (key !== oldKey && idx(key) >= 0) errWith('DUPLICATE', 'มีชื่อนี้ในรายชื่อแล้ว');
         if (key !== oldKey && votes.some(v => v.voterKey === oldKey) && votes.some(v => v.voterKey === key)) errWith('DUPLICATE', 'ทั้งชื่อเดิมและชื่อใหม่มีคะแนนอยู่แล้ว — ลบคะแนนใดคะแนนหนึ่งก่อน');
-        rows[i] = { group, name };
+        rows[i] = { group, name, hidden: !!rows[i].hidden };
         votes.forEach(v => { if (v.voterKey === oldKey) Object.assign(v, { voterName: name, voterKey: key }); });
         lsSet(LS_KEYS.votes, votes);
       }
@@ -462,6 +484,13 @@ function localPeopleOp(p, cfg) {
     return;
   }
   const list = localCands();
+  if (p.op === 'setCandidateHidden') {
+    const c = list.find(x => x.id === String(p.id || ''));
+    if (!c) fail('NOT_FOUND');
+    c.hidden = !!p.hidden;
+    lsSet(LS_KEYS.cands, list);
+    return;
+  }
   if (p.op === 'deleteCandidate') {
     const id = String(p.id || '');
     if (!list.some(c => c.id === id)) fail('NOT_FOUND');
@@ -508,6 +537,13 @@ const charts = {};
 
 /** รายชื่อผู้มีสิทธิ์ (มาจากชีต Voters หรือรายชื่อโหมดทดสอบ) */
 const roster = st => (st && Array.isArray(st.voters)) ? st.voters : [];
+/* คนที่ถูกซ่อน (มีเฉพาะในข้อมูลผู้ดูแล) — CANDIDATES / roster มีแต่คนที่แสดงอยู่ */
+const hiddenCands = () => ((A.data && A.data.hiddenCandidates) || []).map(c => ({
+  id: String(c.id), no: Number(c.no) || 0, rank: String(c.rank || ''), first: String(c.first || ''), last: String(c.last || ''),
+  driveId: String(c.photo || ''), hidden: true, count: Number(c.count) || 0 }));
+const allCands = () => [...CANDIDATES, ...hiddenCands()].sort((a, b) => a.no - b.no);
+const findCandAny = id => CANDIDATES.find(x => x.id === id) || hiddenCands().find(x => x.id === id);
+const hiddenVoterList = () => ((A.data && A.data.hiddenVoters) || []).map(v => Object.assign({ hidden: true }, v));
 function groupsOf(list) { const out = []; list.forEach(v => { if (!out.includes(v.group)) out.push(v.group); }); return out; }
 function stats(st) {
   const list = roster(st);
@@ -586,7 +622,7 @@ function setBusy(btn, on) {
   }
 }
 function confirmModal({ icon = 'circle-help', tone = 'slate', title, text = '', bodyHTML = '', confirmLabel = 'ยืนยัน', danger = false, requireText = null, onConfirm }) {
-  const tones = { slate: 'bg-slate-100 text-slate-700', rose: 'bg-rose-50 text-rose-600', emerald: 'bg-emerald-50 text-emerald-600', navy: 'bg-navy text-white' };
+  const tones = { slate: 'bg-slate-100 text-slate-700', rose: 'bg-rose-50 text-rose-600', emerald: 'bg-emerald-50 text-emerald-600', amber: 'bg-amber-50 text-amber-600', navy: 'bg-navy text-white' };
   showModal({
     html: `
       <div class="text-center">
@@ -1327,6 +1363,7 @@ function rankTabHTML() {
   const photos = d.config.photos || {};
   const max = Math.max(0, ...ranked.map(r => r.count || 0));
   const top = ranked.filter(r => r.count > 0).slice(0, 3);
+  const hiddenWithVotes = hiddenCands().filter(c => c.count > 0);
   // จัดโพเดียมแบบ 2 · 1 · 3 (อันดับ 1 อยู่กลาง ใหญ่สุด)
   const order = top.length === 3 ? [top[1], top[0], top[2]] : top.length === 2 ? [top[1], top[0]] : top;
   const podium = top.length ? `
@@ -1372,6 +1409,10 @@ function rankTabHTML() {
           </div>`).join('')}
       </div>
     </div>
+    ${hiddenWithVotes.length ? `<div class="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-800 flex gap-2.5">
+      <i data-lucide="eye-off" class="w-4 h-4 mt-0.5 shrink-0"></i>
+      <div>ผู้สมัครที่ซ่อนอยู่แต่มีคะแนน (ไม่รวมในอันดับและผลประกาศ): ${hiddenWithVotes.map(c => `<b>${c.no}. ${esc(shortName(c))}</b> ${c.count} คะแนน`).join(', ')} — เปิดแสดงได้ในแท็บรายชื่อ</div>
+    </div>` : ''}
     ${showScoresCardHTML()}
   </div>`;
 }
@@ -1460,45 +1501,87 @@ function peopleHTML() {
       </div>
       <div id="peopleVoters"></div>
     </div>
-    <p class="text-xs text-slate-500 leading-relaxed px-1">แตะรายชื่อเพื่อแก้ไขหรือลบ · ทุกการเปลี่ยนแปลงบันทึกในชีต <b>Log</b> · แก้ในชีต <b>Voters</b> / <b>Candidates</b> โดยตรงก็ได้</p>
+    <p class="text-xs text-slate-500 leading-relaxed px-1">แตะชื่อเพื่อแก้ไขหรือลบ · <b>สวิตช์ด้านขวา</b> = แสดง/ซ่อนในหน้าโหวต (ซ่อนแล้วข้อมูลและคะแนนยังอยู่ เปิดกลับได้ทุกเมื่อ) · ทุกการเปลี่ยนแปลงบันทึกในชีต <b>Log</b> · แก้ในชีต <b>Voters</b> / <b>Candidates</b> โดยตรงก็ได้</p>
   </div>`;
 }
+
+/** สวิตช์แสดง/ซ่อน (เปิด = แสดงในหน้าโหวต) */
+function visSwitch(kind, id, shown, name) {
+  return `<button type="button" role="switch" aria-checked="${shown}" aria-label="${shown ? 'ซ่อน' : 'แสดง'} ${esc(name)}" title="${shown ? 'แสดงอยู่ · แตะเพื่อซ่อน' : 'ซ่อนอยู่ · แตะเพื่อแสดง'}"
+    data-act="toggleHidden" data-kind="${kind}" data-id="${esc(id)}"
+    class="relative inline-flex h-6 w-10 shrink-0 rounded-full transition-colors ${shown ? 'bg-emerald-500' : 'bg-slate-300'}">
+    <span class="absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${shown ? 'translate-x-4' : ''}"></span></button>`;
+}
+const hiddenBadge = '<span class="badge bg-slate-100 text-slate-500 border border-slate-200 shrink-0"><i data-lucide="eye-off" class="w-3 h-3"></i>ซ่อนอยู่</span>';
 
 function updatePeople() {
   if (!$('#peopleCands') || !A.data) return;
   const d = A.data, photos = d.config.photos || {};
   const counts = {};
   (d.results || []).forEach(r => { counts[r.id] = r.count; });
-  $('#candCount').textContent = `${CANDIDATES.length} คน`;
-  $('#peopleCands').innerHTML = CANDIDATES.length ? CANDIDATES.map(c => `
-    <button data-act="candEdit" data-id="${esc(c.id)}" class="w-full flex items-center gap-3 py-2.5 text-left hover:bg-slate-50 rounded-xl px-1 -mx-1">
-      <div class="w-11 h-11 rounded-full overflow-hidden shrink-0 ring-photo">${photoHTML(c, photos, 'w-full h-full rounded-full', 'text-xs')}</div>
-      <div class="flex-1 min-w-0">
-        <div class="text-[11px] text-slate-400">หมายเลข ${c.no}</div>
-        <div class="text-sm font-medium truncate">${esc(fullName(c))}</div>
-      </div>
-      <span class="text-xs text-slate-500 tabular-nums shrink-0">${counts[c.id] || 0} คะแนน</span>
-      <i data-lucide="chevron-right" class="w-4 h-4 text-slate-300 shrink-0"></i>
-    </button>`).join('') : '<p class="text-sm text-slate-500 py-3 text-center">ยังไม่มีผู้สมัคร — กด "เพิ่มผู้สมัคร"</p>';
+  const cands = allCands(), hc = cands.filter(c => c.hidden).length;
+  $('#candCount').textContent = `แสดง ${cands.length - hc} คน${hc ? ` · ซ่อน ${hc} คน` : ''}`;
+  $('#peopleCands').innerHTML = cands.length ? cands.map(c => `
+    <div class="flex items-center gap-2 py-2">
+      <button data-act="candEdit" data-id="${esc(c.id)}" class="flex-1 min-w-0 flex items-center gap-3 text-left hover:bg-slate-50 rounded-xl px-1 -mx-1 py-0.5 ${c.hidden ? 'opacity-50' : ''}">
+        <div class="w-11 h-11 rounded-full overflow-hidden shrink-0 ring-photo">${photoHTML(c, photos, 'w-full h-full rounded-full', 'text-xs')}</div>
+        <div class="flex-1 min-w-0">
+          <div class="text-[11px] text-slate-400">หมายเลข ${c.no} · ${c.hidden ? c.count : (counts[c.id] || 0)} คะแนน</div>
+          <div class="text-sm font-medium truncate">${esc(fullName(c))}</div>
+        </div>
+      </button>
+      ${c.hidden ? hiddenBadge : ''}
+      ${visSwitch('cand', c.id, !c.hidden, fullName(c))}
+    </div>`).join('') : '<p class="text-sm text-slate-500 py-3 text-center">ยังไม่มีผู้สมัคร — กด "เพิ่มผู้สมัคร"</p>';
 
   const voted = new Set(d.votedKeys || []);
-  const list = roster(d);
+  const vis = roster(d), list = [...vis, ...hiddenVoterList()];
   const q = normalizeName(A.peopleSearch || '');
   const shown = q ? list.filter(v => normalizeName(v.name).includes(q) || normalizeName(v.group).includes(q)) : list;
-  $('#voterCount').textContent = `${list.length} นาย · โหวตแล้ว ${list.filter(v => voted.has(v.key)).length}`;
+  const hv = list.length - vis.length;
+  $('#voterCount').textContent = `แสดง ${vis.length} นาย · โหวตแล้ว ${vis.filter(v => voted.has(v.key)).length}${hv ? ` · ซ่อน ${hv} นาย` : ''}`;
   $('#peopleVoters').innerHTML = groupsOf(shown).map(g => {
     const rows = shown.filter(v => v.group === g);
     return `<div class="mt-3">
-      <div class="flex items-center justify-between text-[11px] font-medium text-slate-500 px-1 mb-1"><span class="truncate">${esc(g)}</span><span class="tabular-nums shrink-0">${rows.length}</span></div>
+      <div class="flex items-center justify-between text-[11px] font-medium text-slate-500 px-1 mb-1"><span class="truncate">${esc(g)}</span><span class="tabular-nums shrink-0">${rows.filter(v => !v.hidden).length}${rows.some(v => v.hidden) ? ` (+ซ่อน ${rows.filter(v => v.hidden).length})` : ''}</span></div>
       <div class="divide-y divide-slate-100">${rows.map(v => `
-        <button data-act="voterEdit" data-key="${esc(v.key)}" class="w-full flex items-center gap-2 py-2.5 text-left hover:bg-slate-50 rounded-xl px-1">
-          <span class="flex-1 min-w-0 text-sm truncate">${esc(v.name)}</span>
-          ${voted.has(v.key) ? '<span class="badge bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0"><i data-lucide="check" class="w-3 h-3"></i>โหวตแล้ว</span>' : ''}
-          <i data-lucide="pencil" class="w-3.5 h-3.5 text-slate-300 shrink-0"></i>
-        </button>`).join('')}</div>
+        <div class="flex items-center gap-2 py-1.5">
+          <button data-act="voterEdit" data-key="${esc(v.key)}" class="flex-1 min-w-0 flex items-center gap-2 py-1 text-left hover:bg-slate-50 rounded-xl px-1 ${v.hidden ? 'opacity-50' : ''}">
+            <span class="flex-1 min-w-0 text-sm truncate">${esc(v.name)}</span>
+            ${voted.has(v.key) ? '<span class="badge bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0"><i data-lucide="check" class="w-3 h-3"></i>โหวตแล้ว</span>' : ''}
+          </button>
+          ${v.hidden ? hiddenBadge : ''}
+          ${visSwitch('voter', v.key, !v.hidden, v.name)}
+        </div>`).join('')}</div>
     </div>`;
   }).join('') || `<p class="text-sm text-slate-500 py-4 text-center">${q ? 'ไม่พบชื่อที่ค้นหา' : 'ยังไม่มีรายชื่อ'}</p>`;
   icons();
+}
+
+/** กดสวิตช์ซ่อน/แสดง — ซ่อนผู้สมัครที่มีคะแนนแล้วต้องยืนยันก่อน */
+async function toggleHidden(el) {
+  const kind = el.dataset.kind, id = el.dataset.id;
+  const isCand = kind === 'cand';
+  const item = isCand ? findCandAny(id) : [...roster(A.data), ...hiddenVoterList()].find(v => v.key === id);
+  if (!item) { toast(MSG.NOT_FOUND, 'error'); return; }
+  const hide = !item.hidden, name = isCand ? fullName(item) : item.name;
+  const run = async () => {
+    await adminCall(isCand ? { op: 'setCandidateHidden', id, hidden: hide } : { op: 'setVoterHidden', key: id, hidden: hide });
+    afterPeopleChange(hide ? `ซ่อน ${name} แล้ว` : `แสดง ${name} แล้ว`);
+  };
+  const votes = isCand && hide ? (A.data.votes || []).filter(v => v.candidateId === id).length : 0;
+  if (votes) {
+    confirmModal({
+      icon: 'eye-off', tone: 'amber',
+      title: 'ซ่อนผู้สมัครที่มีคะแนนแล้ว?',
+      text: `${name} มี ${votes} คะแนน — คะแนนยังเก็บไว้ แต่จะไม่แสดงในหน้าโหวตและผลประกาศจนกว่าจะเปิดแสดงอีกครั้ง`,
+      confirmLabel: 'ซ่อน',
+      onConfirm: async () => { await run(); return true; }
+    });
+    return;
+  }
+  el.disabled = true;
+  try { await run(); } catch (err) { toast(err.message, 'error'); el.disabled = false; }
 }
 
 function afterPeopleChange(msg) {
@@ -1511,10 +1594,10 @@ function afterPeopleChange(msg) {
 
 /** หน้าต่างเพิ่ม/แก้ไขผู้สมัคร (id ว่าง = เพิ่มใหม่) */
 function openCandidateEditor(id) {
-  const c = id ? CANDIDATES.find(x => x.id === id) : null;
+  const c = id ? findCandAny(id) : null;
   if (id && !c) { toast(MSG.NOT_FOUND, 'error'); return; }
   const photos = A.data.config.photos || {};
-  const nextNo = CANDIDATES.reduce((m, x) => Math.max(m, x.no), 0) + 1;
+  const nextNo = allCands().reduce((m, x) => Math.max(m, x.no), 0) + 1;
   const curPhoto = c ? ((photos[c.id] != null && String(photos[c.id]).trim()) || c.driveId || '') : '';
   const votes = c ? (A.data.votes || []).filter(v => v.candidateId === c.id).length : 0;
   const field = (label, inner) => `<label class="block"><span class="text-xs font-medium text-slate-500">${label}</span>${inner}</label>`;
@@ -1523,7 +1606,7 @@ function openCandidateEditor(id) {
       <div class="text-center">
         <div id="candPv" class="mx-auto w-20 h-20 rounded-full overflow-hidden ring-photo">${photoHTML(c || { id: '_new', rank: '', first: '?', last: '', driveId: '' }, c ? photos : {}, 'w-full h-full rounded-full', 'text-lg')}</div>
         <h3 class="mt-2 text-lg font-semibold tracking-tight">${c ? 'แก้ไขผู้สมัคร' : 'เพิ่มผู้สมัคร'}</h3>
-        ${c ? `<p class="text-xs text-slate-500">มีคะแนน ${votes} คะแนน</p>` : ''}
+        ${c ? `<p class="text-xs text-slate-500">มีคะแนน ${votes} คะแนน${c.hidden ? ' · <b class="text-slate-600">ซ่อนอยู่</b>' : ''}</p>` : ''}
       </div>
       <div class="mt-4 grid grid-cols-[5.5rem_1fr] gap-2">
         ${field('หมายเลข', `<input id="cNo" type="number" inputmode="numeric" min="1" max="999" class="input mt-1 text-center" value="${c ? c.no : nextNo}">`)}
@@ -1576,7 +1659,7 @@ function openCandidateEditor(id) {
 
 /** หน้าต่างเพิ่ม/แก้ไขผู้มีสิทธิ์โหวต (key ว่าง = เพิ่มใหม่) */
 function openVoterEditor(key) {
-  const list = roster(A.data);
+  const list = [...roster(A.data), ...hiddenVoterList()];
   const v = key ? list.find(x => x.key === key) : null;
   if (key && !v) { toast(MSG.NOT_FOUND, 'error'); return; }
   const groups = groupsOf(list);
@@ -1625,13 +1708,13 @@ function openVoterEditor(key) {
 }
 
 function candLabel(v) {
-  const c = CANDIDATES.find(x => x.id === v.candidateId);
-  return c ? `หมายเลข ${c.no} · ${fullName(c)}` : v.candidateName;
+  const c = findCandAny(v.candidateId);
+  return c ? `หมายเลข ${c.no} · ${fullName(c)}${c.hidden ? ' (ซ่อนอยู่)' : ''}` : v.candidateName;
 }
 function candCellHTML(v) {
-  const c = CANDIDATES.find(x => x.id === v.candidateId);
+  const c = findCandAny(v.candidateId);
   if (!c) return `<div class="text-slate-700 leading-snug">${esc(v.candidateName)}</div>`;
-  return `<div class="text-[11px] text-slate-400">หมายเลข ${c.no}</div><div class="text-slate-800 font-medium leading-snug"><span class="text-[11px] font-normal text-slate-400">${esc(c.rank)}</span> ${esc(shortName(c))}</div>`;
+  return `<div class="text-[11px] text-slate-400">หมายเลข ${c.no}${c.hidden ? ' · ซ่อนอยู่' : ''}</div><div class="text-slate-800 font-medium leading-snug"><span class="text-[11px] font-normal text-slate-400">${esc(c.rank)}</span> ${esc(shortName(c))}</div>`;
 }
 /* ---------------- ตรวจจับการโหวตแกล้ง ----------------
  * แดง  : รหัสเครื่องเดียวกันโหวตหลายชื่อ (เกิดได้เมื่อปิด "1 เครื่อง 1 คะแนน")
@@ -1931,6 +2014,7 @@ Object.assign(ACTIONS, {
   candEdit(el) { openCandidateEditor(el.dataset.id); },
   voterAdd() { openVoterEditor(null); },
   voterEdit(el) { openVoterEditor(el.dataset.key); },
+  toggleHidden(el) { toggleHidden(el); },
   adminClear() {
     confirmModal({
       icon: 'trash-2', tone: 'rose', danger: true,

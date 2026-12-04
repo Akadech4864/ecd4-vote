@@ -4,8 +4,9 @@
  * ฐานข้อมูล: Google Sheets (SPREADSHEET_ID ด้านล่าง) — ชีตทั้งหมดสร้างอัตโนมัติ
  *   - Votes  : บันทึกการลงคะแนน
  *   - Config : votingClosed / allowSelfVote / showScores / viewPassword (รหัสผ่านผู้ดูแล) / oneVotePerDevice / candidatePhotos
- *   - Voters : รายชื่อผู้มีสิทธิ์ลงคะแนน — แก้ที่หลังบ้าน (แท็บรายชื่อ) หรือในชีตได้ทันที (เพิ่มแถว / ลบแถว / ตั้ง Active = FALSE)
- *   - Candidates : ผู้สมัคร (Id, No, Rank, First, Last, Photo) — แก้ที่หลังบ้าน (แท็บรายชื่อ) หรือในชีตได้ทันที
+ *   - Voters : รายชื่อผู้มีสิทธิ์ลงคะแนน — แก้ที่หลังบ้าน (แท็บรายชื่อ) หรือในชีตได้ทันที (เพิ่มแถว / ลบแถว / Active = FALSE คือซ่อน)
+ *   - Candidates : ผู้สมัคร (Id, No, Rank, First, Last, Photo, Hidden) — แก้ที่หลังบ้าน (แท็บรายชื่อ) หรือในชีตได้ทันที
+ *   คนที่ถูกซ่อน: ไม่แสดงในหน้าโหวต/หน้าประกาศ และลงคะแนน (หรือรับคะแนนใหม่) ไม่ได้ จนกว่าจะเปิดแสดงอีกครั้ง — ข้อมูลและคะแนนเดิมยังอยู่
  *
  * API (POST body เป็น JSON แบบ text/plain หรือ GET ?action=status)
  *   สาธารณะ : { action: 'status' }
@@ -14,6 +15,7 @@
  *              ← รหัสผ่านเดียว = Config.viewPassword (ปุ่ม "ตั้งค่า" บนหน้าเว็บ)
  *              op รายชื่อ: 'addVoter' {name, group} | 'updateVoter' {key, name, group} | 'deleteVoter' {key}
  *                          'addCandidate' {no, rank, first, last, photo} | 'updateCandidate' {id, ...} | 'deleteCandidate' {id}
+ *                          'setVoterHidden' {key, hidden} | 'setCandidateHidden' {id, hidden}
  *
  * กันโหวตแกล้ง: 1 เครื่อง (DeviceId) โหวตได้ 1 ครั้ง (Config.oneVotePerDevice) และบันทึกความพยายามโหวตซ้ำลงชีต Log
  *
@@ -32,7 +34,7 @@ var SHEET_LOG = 'Log';          // บันทึกการแก้ไข/�
 var VOTE_HEADERS = ['Timestamp', 'VoterName', 'VoterKey', 'VoterType', 'CandidateId', 'CandidateName', 'DeviceId', 'Fingerprint', 'IP', 'UserAgent'];
 var VOTER_HEADERS = ['Group', 'Name', 'Active', 'Note'];
 var SHEET_CANDS = 'Candidates';
-var CAND_HEADERS = ['Id', 'No', 'Rank', 'First', 'Last', 'Photo'];
+var CAND_HEADERS = ['Id', 'No', 'Rank', 'First', 'Last', 'Photo', 'Hidden'];
 var DEFAULT_VIEW_PASSWORD = 'Arthur4864';
 var DEFAULT_CONFIG = [
   ['votingClosed', 'false', 'true = ปิดโหวตและแสดงหน้าประกาศผล'],
@@ -190,7 +192,10 @@ function ensureSheets_(ss) {
     cands.getRange('B:B').setNumberFormat('0');
     cands.getRange(1, 1, 1, CAND_HEADERS.length).setValues([CAND_HEADERS]).setFontWeight('bold');
     cands.setFrozenRows(1);
-    cands.getRange(2, 1, CANDIDATE_SEED.length, CAND_HEADERS.length).setValues(CANDIDATE_SEED);
+    cands.getRange(2, 1, CANDIDATE_SEED.length, CAND_HEADERS.length).setValues(CANDIDATE_SEED.map(function (r) { return r.concat([false]); }));
+  } else if (cands.getRange(1, CAND_HEADERS.length).getValue() !== CAND_HEADERS[CAND_HEADERS.length - 1]) {
+    // ชีตเก่า (6 คอลัมน์) → เติมคอลัมน์ Hidden
+    cands.getRange(1, 1, 1, CAND_HEADERS.length).setValues([CAND_HEADERS]).setFontWeight('bold');
   }
 
   var cfg = ss.getSheetByName(SHEET_CONFIG);
@@ -283,23 +288,29 @@ function readVotes_(sheet) {
   return out;
 }
 
-/** รายชื่อผู้มีสิทธิ์จากชีต Voters (ข้ามแถวที่ Active = FALSE และชื่อซ้ำ) */
-function readVoters_(sheet) {
+function isOff_(v) { var a = String(v).trim().toUpperCase(); return a === 'FALSE' || a === 'NO' || a === '0'; }
+function isOn_(v) { var a = String(v).trim().toUpperCase(); return a === 'TRUE' || a === 'YES' || a === '1'; }
+
+/** รายชื่อจากชีต Voters แยกเป็น { visible, hidden } (Active = FALSE คือซ่อน · ชื่อซ้ำนับครั้งเดียว โดยถือแถวที่แสดงก่อน) */
+function readVoterLists_(sheet) {
+  var visible = [], hidden = [], seen = {};
   var last = sheet.getLastRow();
-  if (last < 2) return [];
+  if (last < 2) return { visible: visible, hidden: hidden };
   var vals = sheet.getRange(2, 1, last - 1, VOTER_HEADERS.length).getValues();
-  var out = [], seen = {};
-  for (var i = 0; i < vals.length; i++) {
-    var name = collapseName_(vals[i][1]);
-    var active = String(vals[i][2]).trim().toUpperCase();
-    if (!name || active === 'FALSE' || active === 'NO' || active === '0') continue;
-    var key = voterKey_(name);
-    if (!key || seen[key]) continue;
-    seen[key] = true;
-    out.push({ name: name, group: collapseName_(vals[i][0]) || 'อื่นๆ', key: key });
+  for (var pass = 0; pass < 2; pass++) {
+    for (var i = 0; i < vals.length; i++) {
+      if (isOff_(vals[i][2]) !== (pass === 1)) continue;
+      var name = collapseName_(vals[i][1]);
+      var key = name && voterKey_(name);
+      if (!key || seen[key]) continue;
+      seen[key] = true;
+      (pass ? hidden : visible).push({ name: name, group: collapseName_(vals[i][0]) || 'อื่นๆ', key: key });
+    }
   }
-  return out;
+  return { visible: visible, hidden: hidden };
 }
+/** ผู้มีสิทธิ์ที่แสดงอยู่ (ไม่รวมคนที่ซ่อน) */
+function readVoters_(sheet) { return readVoterLists_(sheet).visible; }
 
 /** ผู้สมัครจากชีต Candidates เรียงตามหมายเลข */
 function readCandidates_(sheet) {
@@ -316,25 +327,31 @@ function readCandidates_(sheet) {
     out.push({
       id: id, no: Number(vals[i][1]) || 0, rank: rank, first: first, last: lastName,
       photo: String(vals[i][5] == null ? '' : vals[i][5]).trim(),
+      hidden: isOn_(vals[i][6]),
       name: collapseName_(rank + ' ' + first + ' ' + lastName)
     });
   }
   out.sort(function (a, b) { return a.no - b.no; });
   return out;
 }
-/** อ่านครั้งเดียวต่อคำขอ (ล้างค่าหลังแก้ไขผู้สมัคร) */
+/** ผู้สมัครทั้งหมด รวมคนที่ซ่อน — อ่านครั้งเดียวต่อคำขอ (ล้างค่าหลังแก้ไขผู้สมัคร) */
 function cands_(sh) {
   if (!sh.candList) sh.candList = readCandidates_(sh.cands);
   return sh.candList;
 }
-function publicCands_(sh) {
-  return cands_(sh).map(function (c) { return { id: c.id, no: c.no, rank: c.rank, first: c.first, last: c.last, photo: c.photo }; });
-}
+/** ผู้สมัครที่แสดงอยู่ (หน้าโหวต / ผลประกาศ) */
+function visibleCands_(sh) { return cands_(sh).filter(function (c) { return !c.hidden; }); }
+function candOut_(c) { return { id: c.id, no: c.no, rank: c.rank, first: c.first, last: c.last, photo: c.photo }; }
+function publicCands_(sh) { return visibleCands_(sh).map(candOut_); }
 
-function tally_(sh, votes) {
+function countVotes_(votes) {
   var counts = {};
   for (var i = 0; i < votes.length; i++) counts[votes[i].candidateId] = (counts[votes[i].candidateId] || 0) + 1;
-  return cands_(sh).map(function (c) { return { id: c.id, count: counts[c.id] || 0 }; });
+  return counts;
+}
+function tally_(sh, votes) {
+  var counts = countVotes_(votes);
+  return visibleCands_(sh).map(function (c) { return { id: c.id, count: counts[c.id] || 0 }; });
 }
 
 /** อันดับแบบคะแนนเท่ากันได้อันดับเดียวกัน (1, 1, 3) — withCounts=false จะไม่ส่งตัวเลขคะแนนออกไป */
@@ -395,9 +412,13 @@ function castVote_(req) {
   try {
     sh = ensureSheets_(getSpreadsheet_());
     var cand = findCandidate_(sh, String(req.candidateId));
-    if (!cand) return { ok: false, code: 'INVALID_CANDIDATE', error: 'ไม่พบผู้สมัครที่เลือก (รายชื่ออาจถูกแก้ไข กรุณารีเฟรช)' };
+    if (!cand || cand.hidden) return { ok: false, code: 'INVALID_CANDIDATE', error: 'ไม่พบผู้สมัครที่เลือก (รายชื่ออาจถูกแก้ไข กรุณารีเฟรช)' };
     var cfg = getConfig_(sh);
     if (cfg.votingClosed) return { ok: false, code: 'CLOSED', error: 'ปิดการลงคะแนนแล้ว' };
+    var hiddenVoters = readVoterLists_(sh.voters).hidden;
+    for (var h = 0; h < hiddenVoters.length; h++) {
+      if (hiddenVoters[h].key === key) return { ok: false, code: 'VOTER_HIDDEN', error: 'ชื่อนี้ถูกปิดสิทธิ์ลงคะแนนชั่วคราว กรุณาติดต่อผู้ดูแล' };
+    }
     if (!cfg.allowSelfVote && key === voterKey_(cand.name)) return { ok: false, code: 'SELF_VOTE', error: 'ไม่อนุญาตให้ลงคะแนนให้ตนเอง' };
     var votes = readVotes_(sh.votes);
     for (var i = 0; i < votes.length; i++) {
@@ -529,8 +550,9 @@ function voteEditOp_(sh, req, by) {
   if (op === 'updateVote') {
     var cand = findCandidate_(sh, String(req.candidateId || ''));
     if (!cand) return { ok: false, code: 'INVALID_CANDIDATE', error: 'ไม่พบผู้สมัครที่เลือก' };
-    if (!getConfig_(sh).allowSelfVote && key === voterKey_(cand.name)) return { ok: false, code: 'SELF_VOTE', error: 'ไม่อนุญาตให้ลงคะแนนให้ตนเอง' };
     if (String(cur[4]) === cand.id) return null;
+    if (cand.hidden) return { ok: false, code: 'CAND_HIDDEN', error: 'ผู้สมัครคนนี้ถูกซ่อนอยู่ — เปิดแสดงในแท็บรายชื่อก่อน' };
+    if (!getConfig_(sh).allowSelfVote && key === voterKey_(cand.name)) return { ok: false, code: 'SELF_VOTE', error: 'ไม่อนุญาตให้ลงคะแนนให้ตนเอง' };
     sh.votes.getRange(row, 5, 1, 2).setValues([[cand.id, cand.name]]);
     logAction_(sh, by, 'แก้ไขคะแนน', cur[1] + ': ' + cur[5] + ' → ' + cand.name);
     return null;
@@ -626,12 +648,13 @@ function cleanPhoto_(v) {
 /* ============================== จัดการรายชื่อ (หลังบ้าน) ============================== */
 // ผู้มีสิทธิ์โหวต (ชีต Voters) และผู้สมัคร (ชีต Candidates) — ทุกครั้งจะบันทึกลงชีต Log
 
-var PEOPLE_OPS = { addVoter: true, updateVoter: true, deleteVoter: true, addCandidate: true, updateCandidate: true, deleteCandidate: true };
+var PEOPLE_OPS = { addVoter: true, updateVoter: true, deleteVoter: true, setVoterHidden: true,
+  addCandidate: true, updateCandidate: true, deleteCandidate: true, setCandidateHidden: true };
 
 /** คืนค่า null ถ้าสำเร็จ หรือ object error — ต้องเรียกภายใน lock */
 function peopleOp_(sh, req, by) {
   var op = req.op;
-  if (op === 'addVoter' || op === 'updateVoter' || op === 'deleteVoter') return voterOp_(sh, req, by);
+  if (op === 'addVoter' || op === 'updateVoter' || op === 'deleteVoter' || op === 'setVoterHidden') return voterOp_(sh, req, by);
   return candidateOp_(sh, req, by);
 }
 
@@ -664,6 +687,17 @@ function voterOp_(sh, req, by) {
     return null;
   }
 
+  if (op === 'setVoterHidden') {
+    var hkey = String(req.key == null ? '' : req.key);
+    var hrows = voterRows_(sh.voters, hkey);
+    if (!hrows.length) return { ok: false, code: 'NOT_FOUND', error: 'ไม่พบรายชื่อนี้ (อาจถูกลบไปแล้ว) กรุณารีเฟรช' };
+    var hide = !!req.hidden;
+    for (var h = 0; h < hrows.length; h++) sh.voters.getRange(hrows[h].row, 3).setValue(!hide);
+    var hname = sh.voters.getRange(hrows[0].row, 2).getValue();
+    logAction_(sh, by, hide ? 'ซ่อนผู้มีสิทธิ์โหวต' : 'แสดงผู้มีสิทธิ์โหวต', hname + (hide && hasVote(hkey) ? ' (โหวตไปแล้ว — คะแนนยังอยู่)' : ''));
+    return null;
+  }
+
   var name = collapseName_(req.name);
   var group = collapseName_(req.group).slice(0, 120) || 'อื่นๆ';
   if (name.length < 4 || name.length > 120) return { ok: false, code: 'INVALID_NAME', error: 'กรุณาระบุชื่อพร้อมยศ อย่างน้อย 4 ตัวอักษร' };
@@ -671,13 +705,8 @@ function voterOp_(sh, req, by) {
   var same = voterRows_(sh.voters, key);
 
   if (op === 'addVoter') {
-    var activeRow = same.filter(function (r) { return r.active; })[0];
-    if (activeRow) return { ok: false, code: 'DUPLICATE', error: 'มีชื่อนี้ในรายชื่อแล้ว' };
-    if (same.length) {   // เคยถูกปิดไว้ (Active = FALSE) → เปิดกลับมา
-      sh.voters.getRange(same[0].row, 1, 1, 3).setValues([[safeCell_(group), safeCell_(name), true]]);
-    } else {
-      sh.voters.appendRow([safeCell_(group), safeCell_(name), true, '']);
-    }
+    if (same.length) return { ok: false, code: 'DUPLICATE', error: same.some(function (r) { return r.active; }) ? 'มีชื่อนี้ในรายชื่อแล้ว' : 'มีชื่อนี้อยู่แล้วแต่ถูกซ่อนไว้ — กดรูปตาที่ชื่อนั้นเพื่อแสดง' };
+    sh.voters.appendRow([safeCell_(group), safeCell_(name), true, '']);
     logAction_(sh, by, 'เพิ่มผู้มีสิทธิ์โหวต', name + ' · ' + group);
     return null;
   }
@@ -686,10 +715,10 @@ function voterOp_(sh, req, by) {
   var oldKey = String(req.key == null ? '' : req.key);
   var rows = voterRows_(sh.voters, oldKey);
   if (!rows.length) return { ok: false, code: 'NOT_FOUND', error: 'ไม่พบรายชื่อนี้ (อาจถูกลบไปแล้ว) กรุณารีเฟรช' };
-  if (key !== oldKey && same.some(function (r) { return r.active; })) return { ok: false, code: 'DUPLICATE', error: 'มีชื่อนี้ในรายชื่อแล้ว' };
+  if (key !== oldKey && same.length) return { ok: false, code: 'DUPLICATE', error: 'มีชื่อนี้ในรายชื่อแล้ว' + (same.some(function (r) { return r.active; }) ? '' : ' (ถูกซ่อนอยู่)') };
   if (key !== oldKey && hasVote(oldKey) && hasVote(key)) return { ok: false, code: 'DUPLICATE', error: 'ทั้งชื่อเดิมและชื่อใหม่มีคะแนนอยู่แล้ว — ลบคะแนนใดคะแนนหนึ่งก่อน' };
   var before = sh.voters.getRange(rows[0].row, 1, 1, 2).getValues()[0];
-  sh.voters.getRange(rows[0].row, 1, 1, 3).setValues([[safeCell_(group), safeCell_(name), true]]);
+  sh.voters.getRange(rows[0].row, 1, 1, 2).setValues([[safeCell_(group), safeCell_(name)]]);   // คงสถานะซ่อน/แสดงเดิมไว้
   // คะแนนที่ลงไว้ด้วยชื่อเดิม → ย้ายตามชื่อใหม่ เพื่อไม่ให้โหวตซ้ำได้
   var vrow = findVoteRow_(sh.votes, oldKey);
   if (vrow && (key !== oldKey || collapseName_(before[1]) !== name)) sh.votes.getRange(vrow, 2, 1, 2).setValues([[safeCell_(name), safeCell_(key)]]);
@@ -724,6 +753,18 @@ function candidateOp_(sh, req, by) {
     return null;
   }
 
+  if (op === 'setCandidateHidden') {
+    var hid = String(req.id || '');
+    var hrow = candidateRow_(sh.cands, hid);
+    var hc = findCandidate_(sh, hid);
+    if (!hrow || !hc) return { ok: false, code: 'NOT_FOUND', error: 'ไม่พบผู้สมัครนี้ (อาจถูกลบไปแล้ว) กรุณารีเฟรช' };
+    sh.cands.getRange(hrow, CAND_HEADERS.length).setValue(!!req.hidden);
+    sh.candList = null;
+    var hn = countFor(hid);
+    logAction_(sh, by, req.hidden ? 'ซ่อนผู้สมัคร' : 'แสดงผู้สมัคร', hc.no + '. ' + hc.name + (req.hidden && hn ? ' (มีคะแนน ' + hn + ' — ไม่แสดงในผลประกาศขณะซ่อน)' : ''));
+    return null;
+  }
+
   var rank = collapseName_(req.rank).slice(0, 30);
   var first = collapseName_(req.first).slice(0, 60);
   var lastName = collapseName_(req.last).slice(0, 60);
@@ -744,7 +785,7 @@ function candidateOp_(sh, req, by) {
     list.forEach(function (c) { var m = /^c(\d+)$/.exec(c.id); if (m) max = Math.max(max, Number(m[1])); });
     var id = 'c' + ('0' + (max + 1)).slice(-2);
     while (candidateRow_(sh.cands, id)) id = 'c' + (Number(id.slice(1)) + 1);
-    sh.cands.appendRow([id, no, safeCell_(rank), safeCell_(first), safeCell_(lastName), safeCell_(photo)]);
+    sh.cands.appendRow([id, no, safeCell_(rank), safeCell_(first), safeCell_(lastName), safeCell_(photo), false]);
     sh.candList = null;
     logAction_(sh, by, 'เพิ่มผู้สมัคร', no + '. ' + fullName);
     return null;
@@ -780,11 +821,16 @@ function candidateOp_(sh, req, by) {
 function adminData_(sh) {
   var cfg = getConfig_(sh);
   var votes = readVotes_(sh.votes);
+  var counts = countVotes_(votes);
+  var vl = readVoterLists_(sh.voters);
   return {
     ok: true,
     config: { votingClosed: cfg.votingClosed, allowSelfVote: cfg.allowSelfVote, showScores: cfg.showScores, oneVotePerDevice: cfg.oneVotePerDevice, photos: cfg.photos },
-    candidates: publicCands_(sh),
-    voters: readVoters_(sh.voters),
+    candidates: publicCands_(sh),       // เฉพาะที่แสดงอยู่ (ใช้แทนรายการในหน้าเว็บ)
+    hiddenCandidates: cands_(sh).filter(function (c) { return c.hidden; })
+      .map(function (c) { var o = candOut_(c); o.count = counts[c.id] || 0; return o; }),
+    voters: vl.visible,
+    hiddenVoters: vl.hidden,
     votes: votes,
     alerts: readAlerts_(sh),
     results: tally_(sh, votes),
