@@ -41,6 +41,8 @@
   .safe-bottom { padding-bottom: max(0.875rem, env(safe-area-inset-bottom)); }
   .fade-in { animation: fadeIn .28s ease-out both; }
   .no-anim .fade-in { animation: none; }
+  .swipe-body { touch-action: pan-y; transition: transform .2s ease; }
+  .swipe-body.dragging { transition: none; }
   @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
   .sheet-in { animation: sheetIn .28s cubic-bezier(.2,.8,.2,1) both; }
   @keyframes sheetIn { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: none; } }
@@ -1253,7 +1255,7 @@ function updateAdminViews() {
   renderAdminTop();
   if (A.tab === 'rank') renderAdminBody(false);
   else if (A.tab === 'ballots') updateBallots();
-  else if (A.tab === 'people') updatePeople();
+  else if (A.tab === 'people' && !A.dragging) updatePeople();   // ไม่รีเฟรชระหว่างกำลังรูดชื่อ
 }
 async function refreshAdmin(silent) {
   if (!A.open) return;
@@ -1501,7 +1503,7 @@ function peopleHTML() {
       </div>
       <div id="peopleVoters"></div>
     </div>
-    <p class="text-xs text-slate-500 leading-relaxed px-1">แตะชื่อเพื่อแก้ไขหรือลบ · <b>สวิตช์ด้านขวา</b> = แสดง/ซ่อนในหน้าโหวต (ซ่อนแล้วข้อมูลและคะแนนยังอยู่ เปิดกลับได้ทุกเมื่อ) · ทุกการเปลี่ยนแปลงบันทึกในชีต <b>Log</b> · แก้ในชีต <b>Voters</b> / <b>Candidates</b> โดยตรงก็ได้</p>
+    <p class="text-xs text-slate-500 leading-relaxed px-1">แตะชื่อเพื่อแก้ไข · <b>รูดชื่อไปทางซ้าย</b> เพื่อลบ · <b>สวิตช์ด้านขวา</b> = แสดง/ซ่อนในหน้าโหวต (ซ่อนแล้วข้อมูลและคะแนนยังอยู่ เปิดกลับได้ทุกเมื่อ) · ทุกการเปลี่ยนแปลงบันทึกในชีต <b>Log</b> · แก้ในชีต <b>Voters</b> / <b>Candidates</b> โดยตรงก็ได้</p>
   </div>`;
 }
 
@@ -1521,7 +1523,7 @@ function updatePeople() {
   (d.results || []).forEach(r => { counts[r.id] = r.count; });
   const cands = allCands(), hc = cands.filter(c => c.hidden).length;
   $('#candCount').textContent = `แสดง ${cands.length - hc} คน${hc ? ` · ซ่อน ${hc} คน` : ''}`;
-  $('#peopleCands').innerHTML = cands.length ? cands.map(c => `
+  $('#peopleCands').innerHTML = cands.length ? cands.map(c => swipeRowHTML('cand', c.id, `
     <div class="flex items-center gap-2 py-2">
       <button data-act="candEdit" data-id="${esc(c.id)}" class="flex-1 min-w-0 flex items-center gap-3 text-left hover:bg-slate-50 rounded-xl px-1 -mx-1 py-0.5 ${c.hidden ? 'opacity-50' : ''}">
         <div class="w-11 h-11 rounded-full overflow-hidden shrink-0 ring-photo">${photoHTML(c, photos, 'w-full h-full rounded-full', 'text-xs')}</div>
@@ -1532,7 +1534,7 @@ function updatePeople() {
       </button>
       ${c.hidden ? hiddenBadge : ''}
       ${visSwitch('cand', c.id, !c.hidden, fullName(c))}
-    </div>`).join('') : '<p class="text-sm text-slate-500 py-3 text-center">ยังไม่มีผู้สมัคร — กด "เพิ่มผู้สมัคร"</p>';
+    </div>`)).join('') : '<p class="text-sm text-slate-500 py-3 text-center">ยังไม่มีผู้สมัคร — กด "เพิ่มผู้สมัคร"</p>';
 
   const voted = new Set(d.votedKeys || []);
   const vis = roster(d), list = [...vis, ...hiddenVoterList()];
@@ -1544,7 +1546,7 @@ function updatePeople() {
     const rows = shown.filter(v => v.group === g);
     return `<div class="mt-3">
       <div class="flex items-center justify-between text-[11px] font-medium text-slate-500 px-1 mb-1"><span class="truncate">${esc(g)}</span><span class="tabular-nums shrink-0">${rows.filter(v => !v.hidden).length}${rows.some(v => v.hidden) ? ` (+ซ่อน ${rows.filter(v => v.hidden).length})` : ''}</span></div>
-      <div class="divide-y divide-slate-100">${rows.map(v => `
+      <div class="divide-y divide-slate-100">${rows.map(v => swipeRowHTML('voter', v.key, `
         <div class="flex items-center gap-2 py-1.5">
           <button data-act="voterEdit" data-key="${esc(v.key)}" class="flex-1 min-w-0 flex items-center gap-2 py-1 text-left hover:bg-slate-50 rounded-xl px-1 ${v.hidden ? 'opacity-50' : ''}">
             <span class="flex-1 min-w-0 text-sm truncate">${esc(v.name)}</span>
@@ -1552,10 +1554,11 @@ function updatePeople() {
           </button>
           ${v.hidden ? hiddenBadge : ''}
           ${visSwitch('voter', v.key, !v.hidden, v.name)}
-        </div>`).join('')}</div>
+        </div>`)).join('')}</div>
     </div>`;
   }).join('') || `<p class="text-sm text-slate-500 py-4 text-center">${q ? 'ไม่พบชื่อที่ค้นหา' : 'ยังไม่มีรายชื่อ'}</p>`;
   icons();
+  restoreSwipe();
 }
 
 /** กดสวิตช์ซ่อน/แสดง — ซ่อนผู้สมัครที่มีคะแนนแล้วต้องยืนยันก่อน */
@@ -1586,6 +1589,7 @@ async function toggleHidden(el) {
 
 function afterPeopleChange(msg) {
   closeModal();
+  A.swipeOpen = null;
   renderAdminTop();
   updatePeople();
   loadStatus(true);
@@ -1645,14 +1649,7 @@ function openCandidateEditor(id) {
           afterPeopleChange(c ? 'บันทึกผู้สมัครแล้ว' : `เพิ่มผู้สมัคร ${p.first} ${p.last} แล้ว`);
         } catch (err) { $('#candErr').textContent = err.message; setBusy(save, false); }
       };
-      if (c) $('[data-m=del]', root).onclick = () => {
-        if (votes) { $('#candErr').textContent = `มีคะแนน ${votes} คะแนน — ย้ายหรือลบคะแนนในแท็บ "ใครโหวตใคร" ก่อน`; return; }
-        confirmModal({
-          icon: 'trash-2', tone: 'rose', danger: true,
-          title: 'ลบผู้สมัครนี้?', text: `${c.no}. ${fullName(c)} จะหายจากหน้าโหวตทันที`, confirmLabel: 'ลบ',
-          onConfirm: async () => { await adminCall({ op: 'deleteCandidate', id: c.id }); afterPeopleChange('ลบผู้สมัครแล้ว'); return true; }
-        });
-      };
+      if (c) $('[data-m=del]', root).onclick = () => askDeleteCandidate(c);
     }
   });
 }
@@ -1696,16 +1693,112 @@ function openVoterEditor(key) {
           afterPeopleChange(v ? 'บันทึกรายชื่อแล้ว' : `เพิ่ม ${name} แล้ว`);
         } catch (err) { $('#voterErr').textContent = err.message; setBusy(save, false); }
       };
-      if (v) $('[data-m=del]', root).onclick = () => confirmModal({
-        icon: 'user-round-x', tone: 'rose', danger: true,
-        title: 'ลบรายชื่อนี้?',
-        text: `${v.name}${hasVoted ? ' — โหวตไปแล้ว คะแนนจะยังอยู่ (ลบคะแนนได้ในแท็บ "ใครโหวตใคร")' : ' จะเลือกชื่อนี้โหวตไม่ได้อีก'}`,
-        confirmLabel: 'ลบ',
-        onConfirm: async () => { await adminCall({ op: 'deleteVoter', key: v.key }); afterPeopleChange('ลบรายชื่อแล้ว'); return true; }
-      });
+      if (v) $('[data-m=del]', root).onclick = () => askDeleteVoter(v);
     }
   });
 }
+
+/** ยืนยันลบผู้สมัคร — ถ้ามีคะแนนแล้วลบไม่ได้ จะเสนอให้ซ่อนแทน (ใช้ทั้งปุ่มในหน้าแก้ไขและการรูดเพื่อลบ) */
+function askDeleteCandidate(c) {
+  const votes = (A.data.votes || []).filter(v => v.candidateId === c.id).length;
+  if (votes) {
+    confirmModal({
+      icon: 'trash-2', tone: 'amber',
+      title: 'ลบไม่ได้ — มีคะแนนแล้ว',
+      text: `${c.no}. ${fullName(c)} มี ${votes} คะแนน ต้องย้ายหรือลบคะแนนในแท็บ "ใครโหวตใคร" ก่อน${c.hidden ? '' : ' — หรือซ่อนไว้แทนก็ได้ (คะแนนยังเก็บไว้)'}`,
+      confirmLabel: c.hidden ? 'ไปที่ใครโหวตใคร' : 'ซ่อนแทน',
+      onConfirm: async () => {
+        if (c.hidden) { closeModal(); ACTIONS.adminTab({ dataset: { tab: 'ballots' } }); return true; }
+        await adminCall({ op: 'setCandidateHidden', id: c.id, hidden: true });
+        afterPeopleChange(`ซ่อน ${fullName(c)} แล้ว`);
+        return true;
+      }
+    });
+    return;
+  }
+  confirmModal({
+    icon: 'trash-2', tone: 'rose', danger: true,
+    title: 'ลบผู้สมัครนี้?', text: `${c.no}. ${fullName(c)} จะถูกลบออกจากรายชื่อถาวร${c.hidden ? '' : ' และหายจากหน้าโหวตทันที'}`, confirmLabel: 'ลบ',
+    onConfirm: async () => { await adminCall({ op: 'deleteCandidate', id: c.id }); afterPeopleChange('ลบผู้สมัครแล้ว'); return true; }
+  });
+}
+function askDeleteVoter(v) {
+  const hasVoted = (A.data.votedKeys || []).includes(v.key);
+  confirmModal({
+    icon: 'user-round-x', tone: 'rose', danger: true,
+    title: 'ลบรายชื่อนี้?',
+    text: `${v.name}${hasVoted ? ' — โหวตไปแล้ว คะแนนจะยังอยู่ (ลบคะแนนได้ในแท็บ "ใครโหวตใคร")' : ' จะเลือกชื่อนี้โหวตไม่ได้อีก'}`,
+    confirmLabel: 'ลบ',
+    onConfirm: async () => { await adminCall({ op: 'deleteVoter', key: v.key }); afterPeopleChange('ลบรายชื่อแล้ว'); return true; }
+  });
+}
+
+/* ---------------- รูดชื่อไปทางซ้ายเพื่อลบ (แท็บรายชื่อ) ----------------
+ * แต่ละแถว: [data-swipe="cand:c01" | "voter:<key>"] > ปุ่มลบสีแดงด้านหลัง + .swipe-body ที่เลื่อนได้
+ * ใช้ Pointer Events + touch-action: pan-y → เลื่อนขึ้นลงยังทำงานปกติ รูดแนวนอนเท่านั้นที่เปิดปุ่มลบ (ใช้เมาส์ลากได้ด้วย)
+ */
+const SWIPE_W = 80;
+const SW = { el: null, x0: 0, y0: 0, base: 0, dx: 0, horiz: null, moved: false, suppress: false };
+function swipeRowHTML(kind, id, inner) {
+  return `<div class="relative overflow-hidden" data-swipe="${kind}:${esc(id)}">
+    <button type="button" data-act="swipeDelete" data-kind="${kind}" data-id="${esc(id)}" tabindex="-1"
+      class="absolute inset-y-0 right-0 w-20 bg-rose-600 hover:bg-rose-700 text-white flex flex-col items-center justify-center gap-0.5 text-xs font-medium" aria-label="ลบ">
+      <i data-lucide="trash-2" class="w-5 h-5"></i>ลบ</button>
+    <div class="swipe-body relative bg-white">${inner}</div>
+  </div>`;
+}
+function setSwipe(body, x, animate) {
+  body.classList.toggle('dragging', !animate);
+  body.style.transform = x ? `translateX(${x}px)` : '';
+}
+function closeSwipes(except) {
+  $$('#adminRoot .swipe-body').forEach(b => { if (b !== except && b.style.transform) setSwipe(b, 0, true); });
+  if (!except) A.swipeOpen = null;
+}
+/** หลังสร้างรายการใหม่ (รีเฟรชอัตโนมัติ) ให้แถวที่เปิดค้างไว้ยังเปิดอยู่ */
+function restoreSwipe() {
+  if (!A.swipeOpen) return;
+  const row = $(`#adminRoot [data-swipe="${CSS.escape(A.swipeOpen)}"]`);
+  if (row) setSwipe($('.swipe-body', row), -SWIPE_W, false); else A.swipeOpen = null;
+}
+document.addEventListener('pointerdown', e => {
+  const body = e.target.closest('#adminRoot .swipe-body');
+  if (!body) { if (!e.target.closest('[data-act="swipeDelete"]')) closeSwipes(); return; }
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  closeSwipes(body);
+  Object.assign(SW, { el: body, x0: e.clientX, y0: e.clientY, base: body.style.transform ? -SWIPE_W : 0, horiz: null, moved: false });
+  SW.dx = SW.base;
+});
+document.addEventListener('pointermove', e => {
+  if (!SW.el) return;
+  const dx = e.clientX - SW.x0, dy = e.clientY - SW.y0;
+  if (SW.horiz === null) {
+    if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+    SW.horiz = Math.abs(dx) > Math.abs(dy);
+    if (!SW.horiz) { SW.el = null; return; }
+    A.dragging = true;
+  }
+  SW.moved = true;
+  SW.dx = Math.max(-SWIPE_W - 24, Math.min(0, SW.base + dx));
+  setSwipe(SW.el, SW.dx, false);
+});
+function endSwipe() {
+  const body = SW.el;
+  SW.el = null; A.dragging = false;
+  if (!body || !SW.moved) return;
+  const open = SW.dx < -SWIPE_W / 2;
+  setSwipe(body, open ? -SWIPE_W : 0, true);
+  A.swipeOpen = open ? body.parentElement.dataset.swipe : null;
+  SW.suppress = true;                      // ไม่ให้การรูดกลายเป็นการแตะเปิดหน้าแก้ไข / สวิตช์
+  setTimeout(() => { SW.suppress = false; }, 350);
+}
+document.addEventListener('pointerup', endSwipe);
+document.addEventListener('pointercancel', endSwipe);
+document.addEventListener('click', e => {
+  if (SW.suppress && e.target.closest('#adminRoot .swipe-body')) { e.preventDefault(); e.stopPropagation(); SW.suppress = false; return; }
+  const body = e.target.closest('#adminRoot .swipe-body');
+  if (body && body.style.transform) { e.preventDefault(); e.stopPropagation(); setSwipe(body, 0, true); A.swipeOpen = null; }   // แตะแถวที่เปิดอยู่ = ปิด
+}, true);
 
 function candLabel(v) {
   const c = findCandAny(v.candidateId);
@@ -2015,6 +2108,16 @@ Object.assign(ACTIONS, {
   voterAdd() { openVoterEditor(null); },
   voterEdit(el) { openVoterEditor(el.dataset.key); },
   toggleHidden(el) { toggleHidden(el); },
+  swipeDelete(el) {
+    const id = el.dataset.id;
+    if (el.dataset.kind === 'cand') {
+      const c = findCandAny(id);
+      if (c) askDeleteCandidate(c); else toast(MSG.NOT_FOUND, 'error');
+    } else {
+      const v = [...roster(A.data), ...hiddenVoterList()].find(x => x.key === id);
+      if (v) askDeleteVoter(v); else toast(MSG.NOT_FOUND, 'error');
+    }
+  },
   adminClear() {
     confirmModal({
       icon: 'trash-2', tone: 'rose', danger: true,
