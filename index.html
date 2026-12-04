@@ -99,7 +99,7 @@
 const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbx0flBZjpbBnLx5JnmJE2_9xqjQhyHO_KYE5DfZgJiyiA-EHnmTJJh449QEyqXG46y2/exec';
 
 const LS_KEYS = { url: 'ecd4_gas_url', votes: 'ecd4_local_votes', config: 'ecd4_local_config', log: 'ecd4_local_log',
-  device: 'ecd4_device_id', deviceVote: 'ecd4_device_vote', voters: 'ecd4_local_voters', cands: 'ecd4_local_cands' };
+  device: 'ecd4_device_id', deviceVote: 'ecd4_device_vote', voters: 'ecd4_local_voters', cands: 'ecd4_local_cands', adminPw: 'ecd4_admin_pw' };
 const POLL_VOTER_MS = 15000;
 const POLL_ADMIN_MS = 8000;
 
@@ -1192,8 +1192,38 @@ async function loadStatus(silent = false) {
  *  ตั้งค่า / ผู้ดูแล — ปุ่ม "ตั้งค่า" มุมขวาบน + รหัสผ่านเดียว (ตรวจที่เซิร์ฟเวอร์ ไม่ได้ฝังในหน้าเว็บ)
  *  แท็บ: คะแนน · ใครโหวตใคร · รายชื่อ · ตั้งค่า
  * ===================================================================== */
-function openAdminPrompt() {
-  if (A.open || $('#pwInput')) return;
+/* จดจำรหัสผ่านผู้ดูแลในเครื่องนี้ (localStorage) — ผูกกับ URL ที่เชื่อมต่ออยู่ ถ้าเปลี่ยนระบบหรือรหัสถูกเปลี่ยนจะไม่ใช้/ลบทิ้งเอง */
+const pwScope = () => gasUrl() || 'local';
+function savedPw() {
+  const s = lsGet(LS_KEYS.adminPw, null);
+  return s && s.url === pwScope() && typeof s.pw === 'string' ? s.pw : '';
+}
+const rememberPw = pw => lsSet(LS_KEYS.adminPw, { url: pwScope(), pw });
+const forgetPw = () => localStorage.removeItem(LS_KEYS.adminPw);
+
+/** ปุ่ม "ตั้งค่า": ถ้าจำรหัสไว้ → เข้าเลย ไม่ต้องกรอก · ไม่งั้นถามรหัสผ่าน */
+async function openAdminPrompt(el, errMsg) {
+  if (A.open || A.loggingIn || $('#pwInput')) return;
+  const saved = errMsg ? '' : savedPw();
+  if (saved) {
+    A.loggingIn = true;
+    const icon = el && el.querySelector('svg');
+    if (el) el.disabled = true;
+    if (icon) icon.classList.add('spin');
+    try {
+      const res = await api({ action: 'admin', op: 'login', pw: saved });
+      A.pw = saved; A.data = res; A.lastSync = new Date();
+      openAdmin();
+      return;
+    } catch (err) {
+      if (err.code === 'BAD_PW') forgetPw();
+      errMsg = err.code === 'BAD_PW' ? 'รหัสผ่านถูกเปลี่ยนแล้ว กรุณากรอกรหัสใหม่' : err.message;
+    } finally {
+      A.loggingIn = false;
+      if (el) el.disabled = false;
+      if (icon) icon.classList.remove('spin');
+    }
+  }
   showModal({
     html: `
       <div class="text-center">
@@ -1207,7 +1237,10 @@ function openAdminPrompt() {
             class="input text-center text-lg py-3 pr-11">
           <button type="button" data-m="peek" class="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg grid place-items-center text-slate-400 hover:text-slate-600" aria-label="แสดงรหัสผ่าน"><i data-lucide="eye" class="w-4 h-4"></i></button>
         </div>
-        <p id="pwErr" class="text-center text-sm text-rose-600 mt-2 min-h-[1.25rem]"></p>
+        <label class="mt-3 flex items-center justify-center gap-2 text-sm text-slate-600 select-none cursor-pointer">
+          <input id="pwRemember" type="checkbox" checked class="w-4 h-4 accent-navy rounded">จดจำรหัสผ่านในเครื่องนี้ (ไม่ต้องกรอกอีก)
+        </label>
+        <p id="pwErr" class="text-center text-sm text-rose-600 mt-2 min-h-[1.25rem]">${esc(errMsg || '')}</p>
         <div class="grid grid-cols-2 gap-2 mt-1">
           <button type="button" data-m="cancel" class="btn btn-secondary">ยกเลิก</button>
           <button type="submit" class="btn btn-primary">เข้าสู่ระบบ</button>
@@ -1227,6 +1260,7 @@ function openAdminPrompt() {
         try {
           const res = await api({ action: 'admin', op: 'login', pw });
           A.pw = pw; A.data = res; A.lastSync = new Date();
+          if ($('#pwRemember').checked) rememberPw(pw); else forgetPw();
           closeModal(); openAdmin();
         } catch (err) {
           $('#pwErr').textContent = err.message; inp.value = ''; inp.focus(); setBusy(btn, false);
@@ -1266,7 +1300,10 @@ async function refreshAdmin(silent) {
     if (A.tab !== 'settings') updateAdminViews(); else renderAdminTop();
     if (!silent) toast('อัปเดตข้อมูลล่าสุดแล้ว', 'success');
   } catch (err) {
-    if (err.code === 'BAD_PW' || err.code === 'LOCKED') { toast('รหัสผ่านถูกเปลี่ยน กรุณาเข้าสู่ระบบใหม่', 'error'); closeAdmin(); }
+    if (err.code === 'BAD_PW' || err.code === 'LOCKED') {
+      if (err.code === 'BAD_PW') forgetPw();
+      toast('รหัสผ่านถูกเปลี่ยน กรุณาเข้าสู่ระบบใหม่', 'error'); closeAdmin();
+    }
     else if (!silent) toast(err.message, 'error');
   }
 }
@@ -1984,6 +2021,7 @@ function settingsHTML() {
       ${row('โชว์ตัวเลขคะแนนบนหน้าประกาศ', switchHTML('adminToggleShow', !!cfg.showScores, 'โชว์ตัวเลขคะแนนบนหน้าประกาศ'), 'ปิดไว้ = หน้าประกาศผลแสดงเฉพาะอันดับ')}
       ${row('1 เครื่อง 1 คะแนน', switchHTML('adminToggleDevice', cfg.oneVotePerDevice !== false, '1 เครื่อง 1 คะแนน'), 'กันโหวตแกล้ง · ปิดชั่วคราวได้เมื่อทดสอบหลายชื่อจากเครื่องเดียว')}
       ${row('อนุญาตให้โหวตตนเอง', switchHTML('adminToggleSelf', !!cfg.allowSelfVote, 'อนุญาตให้โหวตตนเอง'), 'ค่าเริ่มต้น: ไม่อนุญาต')}
+      ${row('จดจำรหัสผ่านในเครื่องนี้', switchHTML('adminToggleRemember', !!savedPw(), 'จดจำรหัสผ่านในเครื่องนี้'), 'เปิด = กดปุ่ม "ตั้งค่า" แล้วเข้าได้ทันที · ปิดเมื่อใช้เครื่องของคนอื่น')}
     </div>
 
     <div class="card p-4">
@@ -2019,7 +2057,12 @@ function settingsHTML() {
 
 Object.assign(ACTIONS, {
   /* ---- ตั้งค่า / ผู้ดูแล ---- */
-  openAdminPrompt() { openAdminPrompt(); },
+  openAdminPrompt(el) { openAdminPrompt(el); },
+  adminToggleRemember() {
+    if (savedPw()) { forgetPw(); toast('ลืมรหัสผ่านในเครื่องนี้แล้ว — ครั้งต่อไปต้องกรอกรหัส', 'success'); }
+    else { rememberPw(A.pw); toast('จดจำรหัสผ่านในเครื่องนี้แล้ว — กด "ตั้งค่า" แล้วเข้าได้ทันที', 'success'); }
+    renderAdminBody();
+  },
   editVote(el) { openVoteEditor('admin', el.dataset.key); },
   resetVotes() { openResetVotes('admin'); },
   async adminToggleShow(el) {
@@ -2078,7 +2121,7 @@ Object.assign(ACTIONS, {
     if (p1.length < 4 || p1.length > 64) { toast(MSG.INVALID_PASSWORD, 'error'); return; }
     if (p1 !== p2) { toast('รหัสผ่านทั้งสองช่องไม่ตรงกัน', 'error'); return; }
     setBusy(el, true);
-    try { await adminCall({ op: 'changePassword', newPassword: p1 }); A.pw = p1; $('#newPw').value = ''; $('#newPw2').value = ''; toast('เปลี่ยนรหัสผ่านแล้ว — ครั้งต่อไปใช้รหัสใหม่', 'success'); }
+    try { await adminCall({ op: 'changePassword', newPassword: p1 }); A.pw = p1; if (savedPw()) rememberPw(p1); $('#newPw').value = ''; $('#newPw2').value = ''; toast('เปลี่ยนรหัสผ่านแล้ว — ครั้งต่อไปใช้รหัสใหม่', 'success'); }
     catch (err) { toast(err.message, 'error'); }
     finally { setBusy(el, false); }
   },
